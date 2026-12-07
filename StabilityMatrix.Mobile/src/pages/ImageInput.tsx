@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SmApi } from '../api'
+import MaskEditor, { MaskOverlay } from './MaskEditor'
 
 // Input image of an SM card (img2img, upscale, ControlNet, IP-Adapter...). The phone sends a photo
 // or picks a generated image; SM gets the file path and its size, like a drag and drop on the PC.
@@ -32,6 +33,9 @@ export default function ImageInput({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
+  const [masking, setMasking] = useState(false)
+  const hasMaskEditor = !!card?.MaskEditorViewModel
+  const maskOn = !!card?.MaskEditorViewModel?.IsMaskEnabled
   const local: string | undefined = card?.ImageSource?.LocalFile
   const size = card?.CurrentBitmapSize
 
@@ -57,6 +61,7 @@ export default function ImageInput({
       {local ? (
         <div className="input-image">
           <img src={api.url('/api/inference/input-image', { path: local })} alt="" />
+          {hasMaskEditor && maskOn && <MaskOverlay card={card} />}
           {size?.Width > 0 && (
             <span className="input-image-size">
               {size.Width} × {size.Height}
@@ -84,6 +89,20 @@ export default function ImageInput({
           </button>
         )}
       </div>
+      {hasMaskEditor && local && (
+        <div className="row gap">
+          <label className="row gap grow">
+            <input
+              type="checkbox"
+              checked={maskOn}
+              onChange={(e) => onChange({ ...card, MaskEditorViewModel: { ...card.MaskEditorViewModel, IsMaskEnabled: e.target.checked } })}
+            />
+            <span>Inpainting (masque)</span>
+          </label>
+          <button onClick={() => setMasking(true)}>Dessiner le masque</button>
+        </div>
+      )}
+      {masking && <MaskEditor api={api} card={card} onChange={onChange} onClose={() => setMasking(false)} />}
       <input
         ref={fileRef}
         type="file"

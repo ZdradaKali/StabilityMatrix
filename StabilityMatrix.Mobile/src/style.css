@@ -586,3 +586,19 @@ select.compact { max-width: 130px; padding: 6px 8px; font-size: .8rem; }
 .suggest-chip.tag-meta::before, .suggest-chip.tag-lore::before { background: #ffaa44; }
 .suggest-chip.tag-species::before { background: #e9d36a; }
 .suggest-chip.tag-network::before { background: var(--accent, #9b8aff); }
+
+/* Inpainting mask (img2img) */
+.input-image .mask-overlay {
+  /* accent-tinted mask preview */
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  opacity: 0.6; pointer-events: none;
+}
+.mask-sheet { z-index: 60; }
+.mask-editor { max-height: 100dvh; }
+.mask-stage {
+  position: relative; width: 100%; max-height: 62dvh; margin: 0 auto;
+  border-radius: 12px; overflow: hidden; background: #000; touch-action: none;
+}
+.mask-stage img, .mask-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.mask-stage img { user-select: none; -webkit-user-drag: none; }
+.mask-stage canvas { opacity: 0.6; }
