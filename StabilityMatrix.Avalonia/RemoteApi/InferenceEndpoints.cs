@@ -69,9 +69,53 @@ public static class InferenceEndpoints
             return await RemoteApiServer.OnUiThread(() =>
             {
                 var inference = Inference();
+                var before = inference.Tabs.Count;
                 inference.AddTabCommand.Execute(type);
+                if (inference.Tabs.Count == before)
+                    return Task.FromResult(Results.BadRequest("This tab type can't be added"));
                 return Task.FromResult(Results.Ok(new { index = inference.Tabs.Count - 1 }));
             });
+        });
+
+        // Input images (img2img, ControlNet, IP-Adapter...): the phone uploads a photo, or picks one
+        // from the gallery, then puts the returned path and size in the card's ImageSource.
+        var inputsDir = Path.Combine(settings.LibraryDir.FullPath, "Mobile", "Inputs");
+
+        group.MapPost("/input-image", async (HttpRequest request, string? name) =>
+        {
+            Directory.CreateDirectory(inputsDir);
+            var ext = Path.GetExtension(name ?? "").ToLowerInvariant();
+            if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp"))
+                ext = request.ContentType switch
+                {
+                    "image/jpeg" => ".jpg",
+                    "image/webp" => ".webp",
+                    _ => ".png",
+                };
+            var full = Path.Combine(
+                inputsDir,
+                $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..24] + ext
+            );
+            await using (var file = File.Create(full))
+                await request.Body.CopyToAsync(file);
+            return InputImageResult(full);
+        });
+
+        group.MapPost("/input-image/from-gallery", (LoadImageRequest req) =>
+        {
+            var full = Path.GetFullPath(Path.Combine(settings.ImagesDirectory.FullPath, req.Path));
+            if (!RemoteApiEndpoints.IsUnder(full, settings.ImagesDirectory.FullPath) || !File.Exists(full))
+                return Results.NotFound();
+            return InputImageResult(full);
+        });
+
+        // Preview of an input image saved in a tab (anything under the Library folder)
+        group.MapGet("/input-image", (string path) =>
+        {
+            var full = Path.GetFullPath(path);
+            if (!RemoteApiEndpoints.IsUnder(full, settings.LibraryDir.FullPath) || !File.Exists(full))
+                return Results.NotFound();
+            return Results.File(full, RemoteApiEndpoints.GetContentType(full));
         });
 
         group.MapPost("/connect", async () =>
@@ -125,6 +169,9 @@ public static class InferenceEndpoints
                             }),
                             ultralytics = c.UltralyticsModels.Select(m => m.RelativePath),
                             sams = c.SamModels.Select(m => m.RelativePath),
+                            ipAdapters = c.IpAdapterModels.Select(m => m.RelativePath),
+                            clipVisions = c.ClipVisionModels.Select(m => m.RelativePath),
+                            preprocessors = c.Preprocessors.Select(p => p.Value),
                             promptExpansions = c.PromptExpansionModels.Select(m => m.RelativePath),
                             controlNets = c.ControlNetModels.Select(m => m.RelativePath),
                             upscalers = c.Upscalers.Select(u => u.Name),
@@ -143,7 +190,14 @@ public static class InferenceEndpoints
             {
                 if (GetTab(index) is not { } tab)
                     return Task.FromResult(Results.NotFound());
-                tab.LoadStateFromJsonObject(state);
+                try
+                {
+                    tab.LoadStateFromJsonObject(state);
+                }
+                catch (Exception e)
+                {
+                    return Task.FromResult(Results.BadRequest($"Invalid state: {e.Message}"));
+                }
                 NormalizeModelFiles(tab, Client());
                 return Task.FromResult(Results.Ok(new { state = tab.SaveStateToJsonObject() }));
             });
@@ -231,17 +285,25 @@ public static class InferenceEndpoints
             {
                 if (GetTab(index) is not { } tab)
                     return Task.FromResult(Results.NotFound());
-                var stacks = FindStacks(tab)
-                    .Select(x => new
+                List<(string Path, ViewModels.Inference.StackEditableCardViewModel Stack)> found;
+                try
+                {
+                    found = FindStacks(tab);
+                }
+                catch (Exception e)
+                {
+                    return Task.FromResult(Results.Problem(e.ToString()));
+                }
+                var stacks = found.Select(x => new
+                {
+                    path = x.Path,
+                    title = x.Stack.Title,
+                    available = x.Stack.AvailableModules.Select(t => new
                     {
-                        path = x.Path,
-                        title = x.Stack.Title,
-                        available = x.Stack.AvailableModules.Select(t => new
-                        {
-                            type = t.Name,
-                            name = ModuleDisplayName(t.Name),
-                        }),
-                    });
+                        type = t.Name,
+                        name = ModuleDisplayName(t.Name),
+                    }),
+                });
                 return Task.FromResult(Results.Ok(stacks));
             });
         });
@@ -333,7 +395,16 @@ public static class InferenceEndpoints
             if (depth > 0 && obj is LoadableViewModelBase vm)
             {
                 var root = parentPath.Length == 0 ? state : Resolve(state, parentPath);
-                if (FindPath(root, vm.SaveStateToJsonObject(), parentPath, claimed) is { } found)
+                JsonObject? json = null;
+                try
+                {
+                    json = vm.SaveStateToJsonObject();
+                }
+                catch
+                {
+                    // Some cards can't save on their own; they hold no stack we can find anyway
+                }
+                if (json is not null && FindPath(root, json, parentPath, claimed) is { } found)
                 {
                     path = found;
                     if (obj is ViewModels.Inference.StackEditableCardViewModel stack)
@@ -368,7 +439,7 @@ public static class InferenceEndpoints
                 if (
                     prop.GetIndexParameters().Length == 0
                     && typeof(LoadableViewModelBase).IsAssignableFrom(prop.PropertyType)
-                    && prop.GetValue(obj) is { } child
+                    && SafeGet(prop, obj) is { } child
                 )
                     Visit(child, depth + 1, path);
             }
@@ -391,6 +462,8 @@ public static class InferenceEndpoints
             .Concat(c.PromptExpansionModels)
             .Concat(c.UltralyticsModels)
             .Concat(c.SamModels)
+            .Concat(c.IpAdapterModels)
+            .Concat(c.ClipVisionModels)
             .Concat(c.ClipModels)
             .Concat(c.UnetModels)
             .Where(m => !m.IsNone && !m.IsDefault)
@@ -437,7 +510,7 @@ public static class InferenceEndpoints
                 }
                 else if (
                     typeof(LoadableViewModelBase).IsAssignableFrom(prop.PropertyType)
-                    && prop.GetValue(obj) is { } child
+                    && SafeGet(prop, obj) is { } child
                 )
                 {
                     Visit(child, depth + 1);
@@ -446,6 +519,38 @@ public static class InferenceEndpoints
         }
 
         Visit(root, 0);
+    }
+
+    private static IResult InputImageResult(string fullPath)
+    {
+        try
+        {
+            using var bitmap = new global::Avalonia.Media.Imaging.Bitmap(fullPath);
+            return Results.Ok(
+                new
+                {
+                    path = fullPath,
+                    width = bitmap.PixelSize.Width,
+                    height = bitmap.PixelSize.Height,
+                }
+            );
+        }
+        catch (Exception e)
+        {
+            return Results.BadRequest($"Not a readable image: {e.Message}");
+        }
+    }
+
+    private static object? SafeGet(System.Reflection.PropertyInfo prop, object obj)
+    {
+        try
+        {
+            return prop.GetValue(obj);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static JsonNode? Resolve(JsonNode? node, string path)

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { SmApi } from '../api'
 import ModelPicker, { type PickerModel } from '../ModelPicker'
+import ImageInput, { isImageCard } from './ImageInput'
+import RegionEditor from './RegionEditor'
 
 // Generic rendering of Stability Matrix's Inference cards and module stacks. SM saves every card
 // as JSON; the phone reads that JSON and shows each field the way the desktop card does, so any
@@ -24,6 +26,9 @@ export interface Models {
   ultralytics?: string[]
   sams?: string[]
   promptExpansions?: string[]
+  ipAdapters?: string[]
+  clipVisions?: string[]
+  preprocessors?: string[]
   resolutions?: string[]
 }
 
@@ -177,7 +182,6 @@ const HIDDEN = new Set([
   'ShowSamModelSelector',
   'PositivePrompt',
   'NegativePrompt',
-  'SelectImageCardViewModel',
   'layeredMaskEditor',
   'Modules',
   'InheritPrimarySamplerAddons',
@@ -208,6 +212,10 @@ const MODEL_FIELDS: Record<string, { key: string; label: string; list: (m: Model
   ],
   PromptExpansion: [{ key: 'SelectedModel', label: 'Modèle', list: (m) => m.promptExpansions ?? [] }],
   ControlNet: [{ key: 'SelectedModel', label: 'Modèle ControlNet', list: (m) => m.controlNets ?? [] }],
+  IPAdapter: [
+    { key: 'SelectedModel', label: 'Modèle IP-Adapter', list: (m) => m.ipAdapters ?? [] },
+    { key: 'SelectedClipVisionModel', label: 'CLIP Vision', list: (m) => m.clipVisions ?? [] },
+  ],
 }
 
 /** Options of text fields that SM shows as a list. */
@@ -243,6 +251,9 @@ const LABELS: Record<string, string> = {
   IsLogOutputEnabled: 'Afficher le prompt généré',
   DisableCudnn: 'Désactiver cuDNN',
   Strength: 'Force',
+  SelectImageCardViewModel: 'Image',
+  SelectImage: 'Image de départ',
+  ImageLoader: 'Image de départ',
   Weight: 'Poids',
   StartPercent: 'Début (%)',
   EndPercent: 'Fin (%)',
@@ -276,23 +287,32 @@ function modelPath(v: Json, list: string[]): string {
 }
 
 const CARD_NOTES: Record<string, string> = {
-  ControlNet: "L'image de contrôle se choisit sur le PC pour l'instant.",
-  IPAdapter: "L'image de référence se choisit sur le PC pour l'instant.",
-  RegionalPrompt: 'Les régions se dessinent sur le PC, le tel ne fait que garder le module actif.',
 }
 
 /** Any SM card: toggles, numbers, lists, models and nested prompt/seed cards. */
 export function GenericCard({
+  api,
   obj,
   models,
   onChange,
 }: {
+  api?: SmApi
   obj: Json
   models: Models | null
   onChange: (key: string, value: unknown) => void
 }) {
   const type: string = obj.$type ?? ''
   if (type === 'Sampler' || type === 'Upscaler') return <CardFields obj={obj} models={models} onChange={onChange} />
+  if (type === 'RegionalPrompt') {
+    const ed = obj.layeredMaskEditor ?? {}
+    return (
+      <RegionEditor
+        editor={ed}
+        fallbackSize={{ width: ed.CanvasSize?.Width || 1024, height: ed.CanvasSize?.Height || 1024 }}
+        onChange={(e) => onChange('layeredMaskEditor', e)}
+      />
+    )
+  }
 
   const gated = new Map<string, boolean>()
   for (const [flag, g] of Object.entries(GATES))
@@ -331,10 +351,23 @@ export function GenericCard({
             </label>
           )
         })}
+      {type === 'ControlNet' && (
+        <label>
+          Préprocesseur
+          <select
+            value={obj.SelectedPreprocessor?.Value ?? 'none'}
+            onChange={(e) => onChange('SelectedPreprocessor', { Value: e.target.value })}
+          >
+            {(models?.preprocessors ?? ['none']).map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {others
         .filter((k) => typeof obj[k] !== 'number')
         .map((k) => (
-          <Field key={k} k={k} obj={obj} models={models} onChange={onChange} />
+          <Field key={k} api={api} k={k} obj={obj} models={models} onChange={onChange} />
         ))}
       {others.some((k) => typeof obj[k] === 'number') && (
         <div className="field-grid">
@@ -360,11 +393,13 @@ export function GenericCard({
 }
 
 function Field({
+  api,
   k,
   obj,
   models,
   onChange,
 }: {
+  api?: SmApi
   k: string
   obj: Json
   models: Models | null
@@ -405,6 +440,9 @@ function Field({
         <input value={v} onChange={(e) => onChange(k, e.target.value)} />
       </label>
     )
+  }
+  if (isImageCard(v)) {
+    return api ? <ImageInput api={api} card={v} label={label(k)} onChange={(c) => onChange(k, c)} /> : null
   }
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     // Sampler / scheduler of a module card
@@ -471,6 +509,7 @@ const STACK_TITLES: Record<string, string> = {
 
 /** A list of SM modules (Steps, Addons, Styles) with toggles, remove and the + of the desktop app. */
 export function StackSection({
+  api,
   stack,
   state,
   models,
@@ -479,6 +518,7 @@ export function StackSection({
   onAdd,
   onRemove,
 }: {
+  api: SmApi
   stack: StackInfo
   state: Json
   models: Models | null
@@ -520,6 +560,7 @@ export function StackSection({
             {(m.$values ?? []).map((card: Json, j: number) => (
               <GenericCard
                 key={j}
+                api={api}
                 obj={card}
                 models={models}
                 onChange={(k, v) => edit((s) => (at(s, stack.path).$values[i].$values[j][k] = v))}

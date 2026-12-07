@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SmApi } from '../api'
 import ModelPicker from '../ModelPicker'
-import { CardFields, LORA_STACK, LoraSection, StackSection, type Json, type Models, type StackInfo } from './ModuleCards'
+import { isImageCard } from './ImageInput'
+import ImageInput from './ImageInput'
+import { CardFields, GenericCard, LORA_STACK, LoraSection, StackSection, type Json, type Models, type StackInfo } from './ModuleCards'
 
 // Remote control of the Inference tabs of Stability Matrix itself: the phone edits the same
 // tab state as the desktop app and Stability Matrix runs the generation with all its features.
@@ -173,7 +175,13 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
   const prompt = state.Prompt
   const special = [LORA_STACK, 'Sampler.Modules', 'Prompt.ModulesCardState']
   const otherStacks = stacks.filter((x) => !special.includes(x.path))
-  const stackProps = { state, models, busy, edit, onAdd, onRemove }
+  const stackProps = { api, state, models, busy, edit, onAdd, onRemove }
+  // Cards of other tab types (upscale, image to video...) that have no dedicated screen
+  const KNOWN = ['Model', 'Sampler', 'Prompt', 'BatchSize', 'Seed', 'Modules']
+  const imageKeys = Object.keys(state).filter((k) => isImageCard(state[k]))
+  const extraKeys = Object.keys(state).filter(
+    (k) => !KNOWN.includes(k) && !imageKeys.includes(k) && state[k] && typeof state[k] === 'object' && !Array.isArray(state[k]),
+  )
 
   return (
     <div className="stack">
@@ -236,6 +244,12 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
         </div>
       )}
 
+      {imageKeys.map((k) => (
+        <div key={k} className="card">
+          <ImageInput api={api} card={state[k]} label="Image de départ" onChange={(c) => edit((s) => (s[k] = c))} />
+        </div>
+      ))}
+
       {model && (
         <div className="card stack">
           <div className="stack-tight">
@@ -263,7 +277,7 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
               </select>
             </label>
           )}
-          {stackAt(LORA_STACK) && <LoraSection api={api} {...stackProps} />}
+          {stackAt(LORA_STACK) && <LoraSection {...stackProps} />}
         </div>
       )}
 
@@ -301,6 +315,26 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
 
       {otherStacks.map((st) => (
         <StackSection key={st.path} stack={st} {...stackProps} />
+      ))}
+
+      {extraKeys.map((k) => (
+        <details key={k} className="card" open>
+          <summary>
+            {typeof state[flagKey(k)] === 'boolean' ? (
+              <label className="row inline" onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  checked={state[flagKey(k)]}
+                  onChange={(e) => edit((s) => (s[flagKey(k)] = e.target.checked))}
+                />
+                {k.replace(/([a-z])([A-Z])/g, '$1 $2')}
+              </label>
+            ) : (
+              k.replace(/([a-z])([A-Z])/g, '$1 $2')
+            )}
+          </summary>
+          <GenericCard api={api} obj={state[k]} models={models} onChange={(f, v) => edit((s) => (s[k][f] = v))} />
+        </details>
       ))}
 
       {(state.BatchSize || state.Seed) && (
@@ -344,6 +378,11 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       </div>
     </div>
   )
+}
+
+/** SM's on/off flag of a top-level card (IsUpscaleEnabled for Upscaler...). */
+function flagKey(k: string) {
+  return `Is${k.replace(/r$/, '')}Enabled`
 }
 
 function structuredCloneSafe<T>(v: T): T {

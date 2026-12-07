@@ -327,10 +327,10 @@ public static class RemoteApiEndpoints
 
     // ---------------- Helpers ----------------
 
-    private static string GetContentType(string path) =>
+    internal static string GetContentType(string path) =>
         ContentTypes.TryGetContentType(path, out var type) ? type : "application/octet-stream";
 
-    private static bool IsUnder(string path, string root)
+    internal static bool IsUnder(string path, string root)
     {
         var fullRoot =
             Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;

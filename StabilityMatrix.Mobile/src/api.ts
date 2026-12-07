@@ -78,6 +78,17 @@ export class SmApi {
     return (type.includes('json') ? await res.json() : await res.text()) as T
   }
 
+  /** Sends a file as the raw request body (no multipart). */
+  async upload<T>(path: string, file: Blob): Promise<T> {
+    const res = await fetch(this.base() + path, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.conn.token}`, 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    })
+    if (!res.ok) throw new ApiError(res.status, (await res.text().catch(() => '')) || res.statusText)
+    return (await res.json()) as T
+  }
+
   get = <T>(path: string) => this.request<T>('GET', path)
   post = <T>(path: string, body?: unknown) => this.request<T>('POST', path, body ?? {})
   del = <T>(path: string) => this.request<T>('DELETE', path)
