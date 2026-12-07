@@ -198,9 +198,28 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
     }
   }
 
-  async function addTab() {
-    const r = await api.post<{ index: number }>('/api/inference/tabs', { type: 'TextToImage' })
-    setTabIndex(r.index)
+  const [picker, setPicker] = useState(false)
+
+  async function addTab(type: string) {
+    setPicker(false)
+    try {
+      const r = await api.post<{ index: number }>('/api/inference/tabs', { type })
+      setTabIndex(r.index)
+      refresh()
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+
+  async function closeTab(index: number, title: string) {
+    if (!confirm(`Fermer l'onglet « ${title} » ? (comme la croix sur le PC)`)) return
+    try {
+      await api.del(`/api/inference/tabs/${index}`)
+      setTabIndex((i) => (i > index ? i - 1 : i === index ? Math.max(0, index - 1) : i))
+      refresh()
+    } catch (e) {
+      setError(String(e))
+    }
   }
 
   if (connected === null || !state) return <div className="muted pad">Chargement de l'Inference de SM…</div>
@@ -251,20 +270,23 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
         />
       )}
 
-      <div className="chips">
+      <div className="chips tab-strip">
         {tabs.map((t) => (
-          <button
-            key={t.index}
-            className={`chip ${t.index === tab?.index ? 'active' : ''}`}
-            onClick={() => setTabIndex(t.index)}
-          >
-            {t.title}&nbsp;<span className="muted">· {t.type}</span>
-          </button>
+          <div key={t.index} className={`chip tab-chip ${t.index === tab?.index ? 'active' : ''}`}>
+            <button className="tab-chip-main" onClick={() => setTabIndex(t.index)}>
+              <Icon name={PROJECT_ICONS[t.type] ?? 'ptImage'} size={15} />
+              {t.title}
+            </button>
+            <button className="tab-chip-close" aria-label="Fermer l'onglet" onClick={() => closeTab(t.index, t.title)}>
+              <Icon name="dismiss" size={12} />
+            </button>
+          </div>
         ))}
-        <button className="chip" onClick={addTab}>
-          +
+        <button className="chip" onClick={() => setPicker(true)} aria-label="Nouveau projet">
+          <Icon name="add" size={15} />
         </button>
       </div>
+      {picker && <NewProjectDialog api={api} onPick={addTab} onClose={() => setPicker(false)} />}
 
       <div className="inference-layout">
       <aside className="inference-output stack">
@@ -328,16 +350,51 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
 
       {model && (
         <div className="card stack">
-          <div className="stack-tight">
-            <span className="field-label">Modèle</span>
-            <ModelPicker
-              api={api}
-              models={models?.all ?? []}
-              value={model.SelectedModelName}
-              disabled={busy}
-              onChange={selectModel}
-            />
-          </div>
+          {'SelectedClip1Name' in model ? (
+            // Flux / UNet card (FluxTextToImage tab): diffusion model + VAE + 2 text encoders, like the PC
+            <>
+              <div className="stack-tight">
+                <span className="field-label">Modèle</span>
+                <ModelPicker
+                  api={api}
+                  models={(models?.all ?? []).filter((m) => m.isDiffusionModel || models?.unets.includes(m.path))}
+                  value={model.SelectedModelName}
+                  disabled={busy}
+                  onChange={(p) => edit((s) => (s.Model.SelectedModelName = p))}
+                />
+              </div>
+              {(
+                [
+                  ['SelectedVaeName', 'VAE', models?.vaes.filter((v) => !v.startsWith('@')) ?? []],
+                  ['SelectedClip1Name', 'CLIP 1', models?.clips ?? []],
+                  ['SelectedClip2Name', 'CLIP 2', models?.clips ?? []],
+                ] as [string, string, string[]][]
+              ).map(([key, label, list]) => (
+                <label key={key}>
+                  {label}
+                  <select value={model[key] ?? ''} onChange={(e) => edit((s) => (s.Model[key] = e.target.value || null))}>
+                    <option value="">—</option>
+                    {list.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </>
+          ) : (
+            <div className="stack-tight">
+              <span className="field-label">Modèle</span>
+              <ModelPicker
+                api={api}
+                models={models?.all ?? []}
+                value={model.SelectedModelName}
+                disabled={busy}
+                onChange={selectModel}
+              />
+            </div>
+          )}
           {model.IsClipModelSelectionEnabled && model.TextEncoderNames?.length > 0 && (
             <div className="muted small">Encodeurs : {model.TextEncoderNames.filter(Boolean).join(', ')}</div>
           )}
@@ -645,4 +702,58 @@ function flagKey(k: string) {
 
 function structuredCloneSafe<T>(v: T): T {
   return JSON.parse(JSON.stringify(v))
+}
+
+// Icons of SM's "New Project" picker (InferenceProjectTypeExtensions)
+const PROJECT_ICONS: Record<string, string> = {
+  TextToImage: 'ptImage',
+  ImageToImage: 'ptImageMultiple',
+  Upscale: 'ptResizeImage',
+  WanTextToVideo: 'ptVideo',
+  WanImageToVideo: 'ptVideoAdd',
+  FluxTextToImage: 'ptSparkle',
+  ImageToVideo: 'ptVideoRecording',
+}
+
+type ProjectGroup = { header: string; items: { type: string; name: string; description: string | null }[] }
+
+/** SM's "New Project" dialog: project types grouped by Image / Video / Legacy. */
+function NewProjectDialog({ api, onPick, onClose }: { api: SmApi; onPick: (type: string) => void; onClose: () => void }) {
+  const [groups, setGroups] = useState<ProjectGroup[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    api.get<ProjectGroup[]>('/api/inference/project-types').then(setGroups, (e) => setError(String(e)))
+  }, [api])
+  return (
+    <div className="sheet" onClick={onClose}>
+      <div className="sheet-body stack new-project" onClick={(e) => e.stopPropagation()}>
+        <div className="row">
+          <div className="title grow">Nouveau projet</div>
+          <button className="icon-btn" aria-label="Fermer" onClick={onClose}>
+            <Icon name="dismiss" />
+          </button>
+        </div>
+        {error && <div className="error">{error}</div>}
+        {!groups && !error && <div className="muted">Chargement…</div>}
+        {groups?.map((g) => (
+          <div key={g.header} className="stack-tight">
+            <div className="section-title">{g.header}</div>
+            <div className="project-grid">
+              {g.items.map((i) => (
+                <button key={i.type} className="project-card" onClick={() => onPick(i.type)}>
+                  <span className="project-icon">
+                    <Icon name={PROJECT_ICONS[i.type] ?? 'ptImage'} size={22} />
+                  </span>
+                  <span className="stack-tight">
+                    <b>{i.name}</b>
+                    {i.description && <span className="muted small">{i.description}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }

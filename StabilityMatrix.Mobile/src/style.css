@@ -547,3 +547,17 @@ button.list-row:active { background: var(--control); }
 .file-row { padding: 8px 0; border-top: 1px solid var(--border); }
 select.compact { max-width: 130px; padding: 6px 8px; font-size: .8rem; }
 .row.wrap > select { width: auto; flex: 1 1 140px; min-width: 0; }
+
+/* Inference tabs: close button + "New Project" picker */
+.tab-chip { display: inline-flex; align-items: center; padding: 0; gap: 0; }
+.tab-chip button { background: none; border: 0; box-shadow: none; color: inherit; }
+.tab-chip-main { display: inline-flex; align-items: center; gap: 6px; padding: 7px 4px 7px 12px; font-size: .85rem; white-space: nowrap; }
+.tab-chip-main svg { margin: 0; }
+.tab-chip-close { padding: 7px 10px 7px 6px; opacity: .6; }
+.tab-chip-close:hover, .tab-chip-close:active { opacity: 1; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.project-card { display: flex; align-items: flex-start; gap: 12px; padding: 12px; text-align: left; border-radius: 14px; background: var(--control); border: 1px solid var(--border); white-space: normal; }
+.project-card:active { border-color: var(--accent); }
+.project-icon { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; background: var(--card); color: var(--accent); }
+.project-card b { font-weight: 600; font-size: .92rem; }
+@media (min-width: 768px) { .new-project { max-width: 760px !important; } }

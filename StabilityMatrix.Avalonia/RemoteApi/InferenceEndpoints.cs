@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -82,6 +83,59 @@ public static class InferenceEndpoints
                 return Task.FromResult(Results.Ok(new { index = inference.Tabs.Count - 1 }));
             });
         });
+
+        // Same choices as SM's "New Project" picker, with its (localized) names and descriptions
+        group.MapGet("/project-types", () =>
+            Results.Ok(
+                InferenceProjectTypeExtensions
+                    .GetGrouped()
+                    .Select(g => new
+                    {
+                        header = g.Header,
+                        items = g.Items.Select(i => new
+                        {
+                            type = i.Type.ToString(),
+                            name = i.DisplayName,
+                            description = i.Description,
+                            icon = i.Icon.ToString(),
+                        }),
+                    })
+            )
+        );
+
+        // Close a tab like the X of the desktop tab strip (same selection, scope and database sync)
+        group.MapDelete("/tabs/{index:int}", (int index) =>
+            RemoteApiServer.OnUiThread(() =>
+            {
+                var inference = Inference();
+                if (index < 0 || index >= inference.Tabs.Count)
+                    return Task.FromResult(Results.NotFound());
+                var vm = inference.Tabs[index];
+                var scopes =
+                    (List<IDisposable>)
+                        typeof(InferenceViewModel)
+                            .GetField("scopes", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .GetValue(inference)!;
+                lock (inference.Tabs)
+                {
+                    if (index < inference.Tabs.Count - 1)
+                        inference.SelectedTabIndex = index + 1;
+                    else if (index > 0)
+                        inference.SelectedTabIndex = index - 1;
+                    inference.Tabs.RemoveAt(index);
+                    if (index < scopes.Count)
+                    {
+                        scopes[index].Dispose();
+                        scopes.RemoveAt(index);
+                    }
+                }
+                typeof(InferenceViewModel)
+                    .GetMethod("SyncTabStateWithDatabase", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(inference, [vm]);
+                vm.Dispose();
+                return Task.FromResult(Results.NoContent());
+            })
+        );
 
         // Input images (img2img, ControlNet, IP-Adapter...): the phone uploads a photo, or picks one
         // from the gallery, then puts the returned path and size in the card's ImageSource.

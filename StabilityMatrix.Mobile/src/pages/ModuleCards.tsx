@@ -17,6 +17,8 @@ export interface LoraInfo extends PickerModel {
 export interface Models {
   all: PickerModel[]
   vaes: string[]
+  unets: string[]
+  clips: string[]
   loras: string[]
   loraInfo?: LoraInfo[]
   controlNets?: string[]
