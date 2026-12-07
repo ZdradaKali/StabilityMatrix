@@ -39,7 +39,8 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [queue, setQueue] = useState(0)
-  const clientId = useRef(crypto.randomUUID())
+  // crypto.randomUUID only exists in secure contexts (HTTPS/localhost), not on http://<LAN IP>
+  const clientId = useRef(Math.random().toString(36).slice(2) + Date.now().toString(36))
   const promptId = useRef<string | null>(null)
   const ws = useRef<WebSocket | null>(null)
 

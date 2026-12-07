@@ -157,7 +157,7 @@ export function buildWorkflow(p: InferenceParams, seed: number): Record<string, 
 
 /** Randomize every seed-like input of an imported API workflow. */
 export function randomizeSeeds(wf: Record<string, Node>, seed: number) {
-  const copy = structuredClone(wf)
+  const copy: Record<string, Node> = JSON.parse(JSON.stringify(wf))
   for (const node of Object.values(copy)) {
     for (const key of ['seed', 'noise_seed']) {
       if (typeof node.inputs?.[key] === 'number') node.inputs[key] = seed
