@@ -27,6 +27,31 @@ public static class InferenceEndpoints
 {
     private static bool initialLoadRequested;
 
+    private static (DateTime Stamp, string[] Tags) extraQualityTags = (DateTime.MinValue, []);
+
+    private static string[] ExtraQualityTags(ISettingsManager settingsManager)
+    {
+        var file = Path.Combine(settingsManager.TagsDirectory.FullPath, "extra-quality-tags.csv");
+        if (!File.Exists(file))
+            return [];
+        var stamp = File.GetLastWriteTimeUtc(file);
+        if (stamp != extraQualityTags.Stamp)
+        {
+            var tags = File.ReadAllLines(file)
+                .Select(l => l.Split(',')[0].Trim())
+                .Where(t => t.Length > 0)
+                .Distinct()
+                .ToArray();
+            extraQualityTags = (stamp, tags);
+        }
+        return extraQualityTags.Tags;
+    }
+
+    private static readonly FieldInfo? TagEntriesField = typeof(CompletionProvider).GetField(
+        "entries",
+        BindingFlags.Instance | BindingFlags.NonPublic
+    );
+
     private static readonly PropertyInfo? TagTypeProperty = typeof(TagCompletionData).GetProperty(
         "TagType",
         BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
@@ -123,7 +148,42 @@ public static class InferenceEndpoints
             List<ICompletionData> results;
             try
             {
-                results = provider.GetCompletions(request, Math.Clamp(limit ?? 12, 1, 50), true).ToList();
+                var take = Math.Clamp(limit ?? 12, 1, 50);
+                if (request.Type == CompletionType.Tag)
+                {
+                    // Phone keyboards type spaces where the CSV has underscores
+                    request = request with { Text = request.Text.TrimStart().Replace(' ', '_') };
+                    // SM's index returns matches alphabetically; on a phone only a few fit, so take
+                    // a wider set and show the most used tags first (exact match on top)
+                    var entries = TagEntriesField?.GetValue(provider) as Dictionary<string, TagCsvEntry>;
+                    results = provider
+                        .GetCompletions(request, entries is null ? take : 300, true)
+                        .OrderByDescending(d =>
+                            string.Equals(d.Text, request.Text, StringComparison.OrdinalIgnoreCase)
+                        )
+                        .ThenByDescending(d => entries?.GetValueOrDefault(d.Text)?.Count ?? 0)
+                        .Take(take)
+                        .ToList();
+
+                    // SM loads a single CSV; also offer the "extra quality tags" file that
+                    // a1111-style tag folders ship (masterpiece, best_quality...) as SM can't parse it
+                    var extras = ExtraQualityTags(services.GetRequiredService<ISettingsManager>())
+                        .Where(t =>
+                            t.StartsWith(request.Text, StringComparison.OrdinalIgnoreCase)
+                            && results.All(r => r.Text != t)
+                        )
+                        .Select(t =>
+                            (ICompletionData)
+                                new TagCompletionData(t, TagType.Meta) { Description = "Quality" }
+                        )
+                        .ToList();
+                    if (extras.Count > 0)
+                        results = extras.Concat(results).Take(take).ToList();
+                }
+                else
+                {
+                    results = provider.GetCompletions(request, take, true).ToList();
+                }
             }
             catch (InvalidOperationException)
             {
