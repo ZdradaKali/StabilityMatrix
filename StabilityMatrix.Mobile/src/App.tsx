@@ -3,7 +3,7 @@ import { ApiError, loadConnection, saveConnection, SmApi, type Connection } from
 import Packages from './pages/Packages'
 import Models from './pages/Models'
 import Gallery from './pages/Gallery'
-import Inference from './pages/Inference'
+import InferenceRoot from './pages/InferenceRoot'
 
 type Tab = 'inference' | 'gallery' | 'models' | 'packages'
 
@@ -50,9 +50,9 @@ export default function App() {
       <main className="content">
         {/* Inference stays mounted so a running generation isn't lost when switching tabs */}
         <div hidden={tab !== 'inference'}>
-          <Inference api={api} active={tab === 'inference'} />
+          <InferenceRoot api={api} active={tab === 'inference'} />
         </div>
-        {tab === 'gallery' && <Gallery api={api} />}
+        {tab === 'gallery' && <Gallery api={api} onReuse={() => setTab('inference')} />}
         {tab === 'models' && <Models api={api} />}
         {tab === 'packages' && <Packages api={api} />}
       </main>

@@ -160,7 +160,6 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
   if (!comfy)
     return (
       <div className="stack">
-        <h2>Inference</h2>
         <div className="card">
           ComfyUI ne tourne pas sur le PC. Lance-le depuis l'onglet Packages, puis{' '}
           <button className="ghost small" onClick={checkComfy}>
@@ -189,7 +188,6 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
   return (
     <div className="stack">
       <div className="row">
-        <h2 className="grow">Inference</h2>
         <div className="chips">
           <button className={`chip ${mode === 'simple' ? 'active' : ''}`} onClick={() => setMode('simple')}>
             Texte → Image

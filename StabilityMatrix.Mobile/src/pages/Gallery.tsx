@@ -4,12 +4,13 @@ import { formatBytes } from '../hooks'
 
 const PAGE = 60
 
-export default function Gallery({ api }: { api: SmApi }) {
+export default function Gallery({ api, onReuse }: { api: SmApi; onReuse: () => void }) {
   const [kind, setKind] = useState<'image' | 'video' | undefined>()
   const [items, setItems] = useState<GalleryItem[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [viewer, setViewer] = useState<number | null>(null)
+  const [reuseError, setReuseError] = useState<string | null>(null)
   const sentinel = useRef<HTMLDivElement>(null)
 
   const loadMore = useCallback(
@@ -50,6 +51,25 @@ export default function Gallery({ api }: { api: SmApi }) {
   }
 
   const current = viewer !== null ? items[viewer] : null
+
+  /** Load the image's generation settings into the current Stability Matrix Inference tab. */
+  async function reuse(item: GalleryItem) {
+    const tab = Number(localStorage.getItem('sm-mobile-sm-tab') ?? 0)
+    try {
+      await api.post(`/api/inference/tabs/${tab}/load-image`, { path: item.path })
+      localStorage.setItem('sm-mobile-inference-mode', 'sm')
+      setViewer(null)
+      onReuse()
+      window.dispatchEvent(new Event('sm-inference-reload'))
+    } catch (e) {
+      alertError(String(e))
+    }
+  }
+
+  function alertError(msg: string) {
+    setReuseError(msg)
+    setTimeout(() => setReuseError(null), 4000)
+  }
 
   return (
     <div className="stack">
@@ -96,6 +116,7 @@ export default function Gallery({ api }: { api: SmApi }) {
               <img src={api.url('/api/gallery/file', { path: current.path })} alt="" />
             )}
           </div>
+          {reuseError && <div className="error">{reuseError}</div>}
           <div className="viewer-bar" onClick={(e) => e.stopPropagation()}>
             <button className="ghost" disabled={viewer === 0} onClick={() => setViewer((v) => (v ?? 1) - 1)}>
               ‹
@@ -106,6 +127,11 @@ export default function Gallery({ api }: { api: SmApi }) {
             <a className="button ghost" href={api.url('/api/gallery/file', { path: current.path })} download={current.name}>
               ⤓
             </a>
+            {!current.isVideo && (
+              <button className="ghost" title="Réutiliser les réglages" onClick={() => reuse(current)}>
+                ↺
+              </button>
+            )}
             <button className="ghost" onClick={() => remove(current)}>
               🗑
             </button>

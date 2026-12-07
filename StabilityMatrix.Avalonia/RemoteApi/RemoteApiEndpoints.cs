@@ -56,6 +56,7 @@ public static class RemoteApiEndpoints
         MapPackages(api, settings, running);
         MapModels(api, settings, modelIndex, services);
         MapGallery(api, settings);
+        InferenceEndpoints.Map(api, services);
     }
 
     // ---------------- Packages ----------------

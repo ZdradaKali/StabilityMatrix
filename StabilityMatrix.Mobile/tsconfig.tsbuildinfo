@@ -1,1 +1,1 @@
-{"root":["./src/App.tsx","./src/ErrorBoundary.tsx","./src/api.ts","./src/comfy.ts","./src/hooks.ts","./src/main.tsx","./src/pages/Gallery.tsx","./src/pages/Inference.tsx","./src/pages/Models.tsx","./src/pages/Packages.tsx"],"version":"5.9.3"}
+{"root":["./src/App.tsx","./src/ErrorBoundary.tsx","./src/api.ts","./src/comfy.ts","./src/hooks.ts","./src/main.tsx","./src/pages/Gallery.tsx","./src/pages/Inference.tsx","./src/pages/InferenceRoot.tsx","./src/pages/Models.tsx","./src/pages/Packages.tsx","./src/pages/SmInference.tsx"],"version":"5.9.3"}
