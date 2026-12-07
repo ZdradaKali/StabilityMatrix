@@ -82,18 +82,61 @@ public sealed class RemoteApiServer(
         var port = settingsManager.Settings.RemoteApiPort;
         try
         {
-            return System
-                .Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
-                .Where(n =>
-                    n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback
+            string[] virtualAdapters =
+            [
+                "virtual",
+                "vethernet",
+                "hyper-v",
+                "vmware",
+                "virtualbox",
+                "wsl",
+                "docker",
+                "vpn",
+                "loopback",
+                "bluetooth",
+            ];
+
+            var candidates = new List<(string Url, int Rank)>();
+            foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (
+                    nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up
+                    || nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback
                 )
-                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-                .Select(a => a.Address)
-                .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-                .Select(a => $"http://{a}:{port}")
-                .Distinct()
-                .ToList();
+                    continue;
+
+                var label = $"{nic.Name} {nic.Description}".ToLowerInvariant();
+                var isTailscale = label.Contains("tailscale");
+                if (!isTailscale && virtualAdapters.Any(label.Contains))
+                    continue;
+
+                var props = nic.GetIPProperties();
+                var hasGateway = props.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+                    && !g.Address.Equals(System.Net.IPAddress.Any)
+                );
+
+                foreach (var addr in props.UnicastAddresses.Select(a => a.Address))
+                {
+                    if (
+                        addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork
+                        || System.Net.IPAddress.IsLoopback(addr)
+                        || addr.ToString().StartsWith("169.254.")
+                    )
+                        continue;
+
+                    var isCgnat = addr.GetAddressBytes() is [100, >= 64 and < 128, ..];
+                    // Rank: home network (has a gateway) first, then Tailscale, then the rest
+                    var rank =
+                        hasGateway && !isCgnat ? 0
+                        : isTailscale || isCgnat ? 1
+                        : 2;
+                    candidates.Add(($"http://{addr}:{port}", rank));
+                }
+            }
+
+            var urls = candidates.OrderBy(c => c.Rank).Select(c => c.Url).Distinct().ToList();
+            return urls.Count > 0 ? urls : [$"http://localhost:{port}"];
         }
         catch (Exception e)
         {

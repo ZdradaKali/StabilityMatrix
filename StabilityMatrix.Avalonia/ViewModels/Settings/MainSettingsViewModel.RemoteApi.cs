@@ -70,9 +70,8 @@ public partial class MainSettingsViewModel
         RemoteApiAddresses = string.Join("\n", urls);
         RemoteApiAddressList = urls;
 
-        // Prefer the current choice, then Tailscale (works at home and outside), then the first one
+        // Keep the current choice, else the first one (home network first, then Tailscale)
         SelectedRemoteApiAddress = urls.FirstOrDefault(u => u == SelectedRemoteApiAddress)
-            ?? urls.FirstOrDefault(u => u.StartsWith("http://100."))
             ?? urls.FirstOrDefault();
         UpdateRemoteApiQrCode();
     }
