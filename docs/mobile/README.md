@@ -3,10 +3,10 @@
 Control your Stability Matrix PC from your phone: start and stop packages, manage your models, generate with ComfyUI and browse everything you've made. It works on your local network, or from anywhere through [Tailscale](https://tailscale.com).
 
 <p align="center">
-  <img src="packages.png" width="200" alt="Packages" />
-  <img src="inference.png" width="200" alt="Inference" />
-  <img src="gallery.png" width="200" alt="Gallery" />
-  <img src="models.png" width="200" alt="Models" />
+  <img src="./packages.png" width="200" alt="Packages" />
+  <img src="./inference.png" width="200" alt="Inference" />
+  <img src="./gallery.png" width="200" alt="Gallery" />
+  <img src="./models.png" width="200" alt="Models" />
 </p>
 
 ## Features
@@ -23,7 +23,7 @@ Control your Stability Matrix PC from your phone: start and stop packages, manag
 2. Scan the **QR code** with the phone camera. It contains the PC address and the token, so the app connects right away. If the PC has several addresses (LAN, Tailscale…), pick one in the list above the QR code.
 3. Use the browser's "Add to home screen" option to get an app icon.
 
-<p align="center"><img src="desktop-settings.png" width="700" alt="Remote Access settings with the QR code" /></p>
+<p align="center"><img src="./desktop-settings.png" width="700" alt="Remote Access settings with the QR code" /></p>
 
 Without the QR code: open `http://<PC address>:7861` on the phone and paste the token (Copy button), or open `http://<PC address>:7861/#token=<token>`.
 
