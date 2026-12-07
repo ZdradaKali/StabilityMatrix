@@ -387,3 +387,62 @@ progress { height: 6px; border-radius: 999px; overflow: hidden; }
 .thumb { border-radius: 12px; }
 .gallery-grid { gap: 6px; }
 .card > .row + .row { margin-top: 12px; }
+
+/* ===== Navigation: bottom tabs on phones, fixed sidebar on tablets ===== */
+.drawer, .drawer-scrim { display: none !important; }
+.topbar { padding: calc(env(safe-area-inset-top) + 10px) 10px 10px 16px; gap: 10px; }
+.topbar-logo { flex-shrink: 0; }
+.sidenav { display: none; }
+.bottomnav {
+  position: fixed; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 10px); z-index: 30;
+  display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px;
+  border-radius: 22px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--chrome) 80%, transparent);
+  backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: 0 10px 30px #0008;
+}
+.bottomnav button {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0 4px;
+  background: none; border: 0; box-shadow: none; color: var(--muted); font-size: .7rem; border-radius: 16px;
+}
+.bottomnav-icon { display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 999px; transition: background .2s; }
+.bottomnav button.active { color: #fff; }
+.bottomnav button.active .bottomnav-icon { background: var(--accent-soft); color: var(--accent); }
+.content { padding-bottom: calc(env(safe-area-inset-bottom) + 100px); }
+.generate-bar { bottom: calc(env(safe-area-inset-bottom) + 86px); }
+.output-placeholder { display: none; }
+
+@media (min-width: 768px) {
+  .app { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; }
+  .topbar { grid-column: 2; }
+  .topbar-logo, .topbar-settings { display: none; }
+  .content { grid-column: 2; max-width: 1100px; padding: 20px 24px 32px; }
+  .content.page-inference { max-width: 1500px; }
+  .bottomnav { display: none; }
+  .generate-bar { bottom: 16px; }
+  .sidenav {
+    grid-row: 1 / span 2; grid-column: 1; position: sticky; top: 0; height: 100dvh;
+    display: flex; flex-direction: column; gap: 4px; width: 76px; padding: 14px 10px;
+    background: var(--chrome); border-right: 1px solid var(--border);
+  }
+  .sidenav-brand { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 0 18px; font-weight: 600; }
+  .sidenav-brand span, .sidenav .nav-label { display: none; }
+  .sidenav .nav-item { justify-content: center; padding: 12px; }
+
+  /* Inference like the desktop app: settings on the left, output on the right */
+  .inference-layout { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(320px, 1.15fr); gap: 20px; align-items: start; }
+  .inference-settings { grid-column: 1; grid-row: 1; }
+  .inference-output { grid-column: 2; grid-row: 1; position: sticky; top: 76px; max-height: calc(100dvh - 96px); overflow: auto; }
+  .output-placeholder { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-style: dashed; background: transparent; box-shadow: none; }
+  .model-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  .gallery-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .sheet { align-items: center; justify-content: center; }
+  .sheet-body { max-width: 560px; border-radius: 22px; }
+}
+@media (min-width: 1100px) {
+  .sidenav { width: 260px; padding: 16px 12px; }
+  .sidenav-brand { justify-content: flex-start; padding: 4px 10px 20px; }
+  .sidenav-brand span, .sidenav .nav-label { display: inline; }
+  .sidenav .nav-item { justify-content: flex-start; padding: 11px 14px; }
+}
+@media (min-width: 768px) { .segmented { max-width: 420px; } }

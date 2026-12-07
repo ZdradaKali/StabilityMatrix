@@ -9,11 +9,11 @@ import Icon from './Icon'
 type Tab = 'packages' | 'inference' | 'models' | 'gallery' | 'settings'
 
 // Same pages, names and icons as the sidebar of Stability Matrix
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'packages', label: 'Paquets', icon: 'box' },
-  { id: 'inference', label: 'Inférence', icon: 'inference' },
-  { id: 'models', label: 'Gestionnaire de checkpoints', icon: 'checkpoints' },
-  { id: 'gallery', label: 'Explorateur de génération', icon: 'outputs' },
+const TABS: { id: Tab; label: string; short: string; icon: string }[] = [
+  { id: 'packages', label: 'Paquets', short: 'Paquets', icon: 'box' },
+  { id: 'inference', label: 'Inférence', short: 'Inférence', icon: 'inference' },
+  { id: 'models', label: 'Gestionnaire de checkpoints', short: 'Modèles', icon: 'checkpoints' },
+  { id: 'gallery', label: 'Explorateur de génération', short: 'Galerie', icon: 'outputs' },
 ]
 
 export default function App() {
@@ -22,12 +22,10 @@ export default function App() {
     const t = new URLSearchParams(location.search).get('tab') as Tab | null
     return t && (TABS.some((x) => x.id === t) || t === 'settings') ? t : 'packages'
   })
-  const [drawer, setDrawer] = useState(false)
   const api = useMemo(() => (conn ? new SmApi(conn) : null), [conn])
 
   function setTab(t: Tab) {
     setTabState(t)
-    setDrawer(false)
     window.scrollTo(0, 0)
   }
 
@@ -47,41 +45,45 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <button className="icon-btn nav-toggle" aria-label="Menu" onClick={() => setDrawer(true)}>
-          <Icon name="menu" />
-        </button>
+        <img className="topbar-logo" src="sm-logo.png" alt="" width={24} height={24} />
         <h1 className="page-title ellipsis grow">{title}</h1>
-        <button className="icon-btn nav-toggle" aria-label="Settings" onClick={() => setTab('settings')}>
+        <button className="icon-btn nav-toggle topbar-settings" aria-label="Settings" onClick={() => setTab('settings')}>
           <Icon name="settings" />
         </button>
       </header>
 
-      {drawer && <div className="drawer-scrim" onClick={() => setDrawer(false)} />}
-      <nav className={`drawer ${drawer ? 'open' : ''}`}>
-        <div className="drawer-brand">
-          <img src="sm-logo.png" alt="" width={20} height={20} />
+      {/* Tablet: fixed sidebar like SM's navigation pane */}
+      <nav className="sidenav">
+        <div className="sidenav-brand">
+          <img src="sm-logo.png" alt="" width={28} height={28} />
           <span>Stability Matrix</span>
         </div>
-        <button className="nav-item" onClick={() => setDrawer(false)}>
-          <Icon name="back" />
-        </button>
-        <button className="nav-item" onClick={() => setDrawer(false)}>
-          <Icon name="menu" />
-        </button>
         {TABS.map((t) => (
-          <button key={t.id} className={`nav-item ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
+          <button key={t.id} className={`nav-item ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)} title={t.label}>
             <Icon name={t.icon} />
-            <span>{t.label}</span>
+            <span className="nav-label">{t.label}</span>
           </button>
         ))}
         <div className="grow" />
-        <button className={`nav-item ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
+        <button className={`nav-item ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')} title="Settings">
           <Icon name="settings" />
-          <span>Settings</span>
+          <span className="nav-label">Settings</span>
         </button>
       </nav>
 
-      <main className="content">
+      {/* Phone: bottom tab bar */}
+      <nav className="bottomnav">
+        {TABS.map((t) => (
+          <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
+            <span className="bottomnav-icon">
+              <Icon name={t.icon} size={22} />
+            </span>
+            <span>{t.short}</span>
+          </button>
+        ))}
+      </nav>
+
+      <main className={`content page-${tab}`}>
         {/* Inference stays mounted so a running generation isn't lost when switching pages */}
         <div hidden={tab !== 'inference'}>
           <InferenceRoot api={api} active={tab === 'inference'} />

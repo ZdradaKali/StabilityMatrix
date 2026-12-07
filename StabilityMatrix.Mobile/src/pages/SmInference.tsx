@@ -266,6 +266,8 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
         </button>
       </div>
 
+      <div className="inference-layout">
+      <aside className="inference-output stack">
       {/* Result */}
       {tab?.isGenerating && (
         <div className="card output-live">
@@ -298,7 +300,12 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
           {error}
         </div>
       )}
+      {!tab?.isGenerating && !(tab?.outputs?.length) && (
+        <div className="card output-placeholder muted small">Les images générées s'affichent ici</div>
+      )}
+      </aside>
 
+      <div className="inference-settings stack">
       {imageKeys.map((k) => (
         <div key={k} className="card">
           <ImageInput api={api} card={state[k]} label="Image de départ" onChange={(c) => edit((s) => (s[k] = c))} />
@@ -466,6 +473,8 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
             Générer
           </button>
         )}
+      </div>
+      </div>
       </div>
 
       {viewer !== null && tab?.outputs?.[viewer] && (
