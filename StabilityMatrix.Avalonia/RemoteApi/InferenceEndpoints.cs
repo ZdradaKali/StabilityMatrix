@@ -4,12 +4,16 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using StabilityMatrix.Avalonia.Controls.CodeCompletion;
 using StabilityMatrix.Avalonia.Extensions;
+using StabilityMatrix.Avalonia.Models.TagCompletion;
 using StabilityMatrix.Avalonia.Services;
 using StabilityMatrix.Avalonia.ViewModels;
 using StabilityMatrix.Avalonia.ViewModels.Base;
+using StabilityMatrix.Core.Extensions;
 using StabilityMatrix.Core.Models;
 using StabilityMatrix.Core.Models.FileInterfaces;
+using StabilityMatrix.Core.Models.Tokens;
 using StabilityMatrix.Core.Services;
 
 namespace StabilityMatrix.Avalonia.RemoteApi;
@@ -22,6 +26,11 @@ namespace StabilityMatrix.Avalonia.RemoteApi;
 public static class InferenceEndpoints
 {
     private static bool initialLoadRequested;
+
+    private static readonly PropertyInfo? TagTypeProperty = typeof(TagCompletionData).GetProperty(
+        "TagType",
+        BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
+    );
 
     public static void Map(RouteGroupBuilder api, IServiceProvider services)
     {
@@ -82,6 +91,75 @@ public static class InferenceEndpoints
                     return Task.FromResult(Results.BadRequest("This tab type can't be added"));
                 return Task.FromResult(Results.Ok(new { index = inference.Tabs.Count - 1 }));
             });
+        });
+
+        // Prompt autocompletion with SM's own provider: tags from the selected CSV, plus
+        // <lora:...>, <lyco:...> and <embedding:...> from the local model index.
+        group.MapGet("/complete", (string? kind, string? text, string? network, int? limit) =>
+        {
+            var provider = services.GetRequiredService<ICompletionProvider>();
+            var settings = services.GetRequiredService<ISettingsManager>().Settings;
+            var request = new TextCompletionRequest
+            {
+                Type = kind switch
+                {
+                    "network" => CompletionType.ExtraNetwork,
+                    "networkType" => CompletionType.ExtraNetworkType,
+                    _ => CompletionType.Tag,
+                },
+                Text = text ?? "",
+                ExtraNetworkTypes = (network ?? "lora").ToLowerInvariant() switch
+                {
+                    "lyco" => PromptExtraNetworkType.LyCORIS,
+                    "embedding" => PromptExtraNetworkType.Embedding,
+                    _ => PromptExtraNetworkType.Lora,
+                },
+            };
+            if (request.Type == CompletionType.Tag && string.IsNullOrWhiteSpace(request.Text))
+                return Results.Ok(
+                    new { enabled = settings.IsPromptCompletionEnabled, items = Array.Empty<object>() }
+                );
+
+            List<ICompletionData> results;
+            try
+            {
+                results = provider.GetCompletions(request, Math.Clamp(limit ?? 12, 1, 50), true).ToList();
+            }
+            catch (InvalidOperationException)
+            {
+                // Tag index not loaded (no CSV selected in SM settings yet)
+                results = [];
+            }
+
+            // Local model files behind <lora:...> suggestions, for their preview images
+            var modelPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (request.Type == CompletionType.ExtraNetwork && results.Count > 0)
+            {
+                var folder = request.ExtraNetworkTypes.ConvertTo<SharedFolderType>();
+                foreach (var m in services.GetRequiredService<IModelIndexService>().FindByModelType(folder))
+                    modelPaths.TryAdd(Path.GetFileNameWithoutExtension(m.FileName), m.RelativePath);
+            }
+
+            var items = results.Select(d => new
+            {
+                text = d.Text,
+                insert = provider.PrepareInsertionText?.Invoke(d) ?? d.Text,
+                description = d.Description,
+                tagType = d is TagCompletionData ? TagTypeProperty?.GetValue(d)?.ToString() : null,
+                title = (d as CompletionData)?.ImageTitle,
+                subtitle = (d as CompletionData)?.ImageSubtitle,
+                model = d is ModelCompletionData && (d as CompletionData)?.ImageSource is not null
+                    ? modelPaths.GetValueOrDefault(d.Text)
+                    : null,
+            });
+            return Results.Ok(
+                new
+                {
+                    enabled = settings.IsPromptCompletionEnabled,
+                    tagsLoaded = settings.TagCompletionCsv is not null,
+                    items,
+                }
+            );
         });
 
         // Same choices as SM's "New Project" picker, with its (localized) names and descriptions

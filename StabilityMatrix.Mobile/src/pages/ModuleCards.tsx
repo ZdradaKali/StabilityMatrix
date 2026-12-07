@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import PromptInput from '../PromptInput'
 import type { SmApi } from '../api'
 import ModelPicker, { type PickerModel } from '../ModelPicker'
 import ImageInput, { isImageCard } from './ImageInput'
@@ -467,12 +468,12 @@ function Field({
       return (
         <div className="stack-tight">
           <span className="field-label">{label(k)}</span>
-          <textarea rows={2} placeholder="Prompt" value={v.Prompt ?? ''} onChange={(e) => onChange(k, { ...v, Prompt: e.target.value })} />
-          <textarea
+          <PromptInput rows={2} placeholder="Prompt" value={v.Prompt ?? ''} onChange={(x) => onChange(k, { ...v, Prompt: x })} />
+          <PromptInput
             rows={1}
             placeholder="Négatif"
             value={v.NegativePrompt ?? ''}
-            onChange={(e) => onChange(k, { ...v, NegativePrompt: e.target.value })}
+            onChange={(x) => onChange(k, { ...v, NegativePrompt: x })}
           />
         </div>
       )

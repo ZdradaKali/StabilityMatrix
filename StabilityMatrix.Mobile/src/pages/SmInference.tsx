@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import PromptInput from '../PromptInput'
 import type { SmApi } from '../api'
 import ModelPicker from '../ModelPicker'
 import Icon from '../Icon'
@@ -416,17 +417,17 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
 
       {prompt && (
         <div className="card stack">
-          <textarea
+          <PromptInput
             rows={5}
             placeholder="Prompt positif"
             value={prompt.Prompt ?? ''}
-            onChange={(e) => edit((s) => (s.Prompt.Prompt = e.target.value))}
+            onChange={(v) => edit((s) => (s.Prompt.Prompt = v))}
           />
-          <textarea
+          <PromptInput
             rows={2}
             placeholder="Prompt négatif"
             value={prompt.NegativePrompt ?? ''}
-            onChange={(e) => edit((s) => (s.Prompt.NegativePrompt = e.target.value))}
+            onChange={(v) => edit((s) => (s.Prompt.NegativePrompt = v))}
           />
         </div>
       )}

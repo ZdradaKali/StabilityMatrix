@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import PromptInput from '../PromptInput'
 import type { SmApi } from '../api'
 import {
   buildWorkflow,
@@ -306,18 +307,8 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
                 )}
               </>
             )}
-            <textarea
-              rows={4}
-              placeholder="Prompt positif"
-              value={p.positive}
-              onChange={(e) => set('positive', e.target.value)}
-            />
-            <textarea
-              rows={2}
-              placeholder="Prompt négatif"
-              value={p.negative}
-              onChange={(e) => set('negative', e.target.value)}
-            />
+            <PromptInput rows={4} placeholder="Prompt positif" value={p.positive} onChange={(x) => set('positive', x)} />
+            <PromptInput rows={2} placeholder="Prompt négatif" value={p.negative} onChange={(x) => set('negative', x)} />
           </div>
 
           <details className="card" open={p.loras.length > 0}>

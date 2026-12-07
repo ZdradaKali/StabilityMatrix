@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import PromptInput from '../PromptInput'
 
 // Regional Prompt on the phone: the same layers as SM's layered mask editor (one prompt per
 // region), drawn with the finger. Paths are written in SM's own format (rectangles and freehand
@@ -303,12 +304,12 @@ export default function RegionEditor({
           {layer.layerType && layer.layerType !== 'Paint' && (
             <div className="muted small">Région faite à partir d'une image sur le PC : seul son prompt se règle ici.</div>
           )}
-          <textarea rows={2} placeholder="Prompt de la région" value={layer.prompt ?? ''} onChange={(e) => setLayer('prompt', e.target.value)} />
-          <textarea
+          <PromptInput rows={2} placeholder="Prompt de la région" value={layer.prompt ?? ''} onChange={(x) => setLayer('prompt', x)} />
+          <PromptInput
             rows={1}
             placeholder="Négatif de la région"
             value={layer.negativePrompt ?? ''}
-            onChange={(e) => setLayer('negativePrompt', e.target.value)}
+            onChange={(x) => setLayer('negativePrompt', x)}
           />
           <div className="field-grid">
             <label>
