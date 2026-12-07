@@ -81,6 +81,9 @@ jobs:
             git log $range --no-merges -n 60 --pretty='- %s'
           } > CHANGELOG.txt
           cp out/StabilityMatrix.Avalonia.exe StabilityMatrix.exe
+          # SM's updater expects a zip (like Lykos' releases): a bare .exe named like the running
+          # app is renamed onto itself, then deleted as "the download"
+          7z a -tzip StabilityMatrix-win-x64.zip StabilityMatrix.exe
 
       - uses: actions/setup-python@v5
         with:
@@ -93,14 +96,14 @@ jobs:
         run: |
           pip install -q blake3 cryptography
           dl="https://github.com/${{ github.repository }}/releases/download/$TAG"
-          python .github/fork-updater/make_manifest.py StabilityMatrix.exe "$APP_VERSION" \
-            "$dl/StabilityMatrix.exe" "$dl/CHANGELOG.txt" update-v3.json
+          python .github/fork-updater/make_manifest.py StabilityMatrix-win-x64.zip "$APP_VERSION" \
+            "$dl/StabilityMatrix-win-x64.zip" "$dl/CHANGELOG.txt" update-v3.json
 
       - name: GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" StabilityMatrix.exe update-v3.json CHANGELOG.txt \
+          gh release create "$TAG" StabilityMatrix.exe StabilityMatrix-win-x64.zip update-v3.json CHANGELOG.txt \
             --target "${{ github.sha }}" --title "Stability Matrix $APP_VERSION (mobile companion)" \
             --notes-file CHANGELOG.txt --latest
