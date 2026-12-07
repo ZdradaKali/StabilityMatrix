@@ -1,0 +1,109 @@
+# Windows build of the mobile companion fork, published as a GitHub release with the signed
+# update manifest that the fork's in-app updater reads (see UpdateHelper.DefaultUpdateManifestUrl).
+# Needs the repository secret UPDATE_SIGNING_KEY (Ed25519 private key, PEM).
+name: Fork release
+
+on:
+  push:
+    branches: [mobile-companion, main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    if: github.repository != 'LykosAI/StabilityMatrix'
+    runs-on: windows-latest
+    env:
+      HUSKY: 0
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check signing key
+        shell: bash
+        env:
+          KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Secret UPDATE_SIGNING_KEY missing (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+
+      - name: Version
+        shell: bash
+        run: |
+          base=$(sed -n 's/.*<Version>\([^<]*\)<.*/\1/p' StabilityMatrix.Avalonia/StabilityMatrix.Avalonia.csproj | head -1)
+          base=${base%%-*}
+          sha=$(git rev-parse --short=7 HEAD)
+          echo "BASE_VERSION=$base" >> $GITHUB_ENV
+          echo "APP_VERSION=$base+$sha" >> $GITHUB_ENV
+          echo "TAG=fork-v$base-$sha" >> $GITHUB_ENV
+
+      - name: Embed update public key
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          pub=$(printf '%s\n' "$UPDATE_SIGNING_KEY" | openssl pkey -pubout | sed -n 2p)
+          sed -i -E "s|\+ \"MCowBQYDK2VwAyEA[^\"]*\\\\n\"|+ \"$pub\\\\n\"|" StabilityMatrix.Core/Updater/SignatureChecker.cs
+          grep -q "$pub" StabilityMatrix.Core/Updater/SignatureChecker.cs || { echo "::error::public key not embedded"; exit 1; }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Publish
+        run: >
+          dotnet publish ./StabilityMatrix.Avalonia/StabilityMatrix.Avalonia.csproj
+          -o out -c Release -r win-x64
+          -p:Version=${{ env.BASE_VERSION }}
+          -p:InformationalVersion=${{ env.APP_VERSION }}
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:PublishReadyToRun=true
+
+      - name: Changelog
+        shell: bash
+        run: |
+          prev=$(git tag --list 'fork-v*' --sort=-creatordate | sed -n 1p)
+          range=${prev:+$prev..}HEAD
+          {
+            echo "## v$APP_VERSION"
+            echo
+            git log $range --no-merges -n 60 --pretty='- %s'
+          } > CHANGELOG.txt
+          cp out/StabilityMatrix.Avalonia.exe StabilityMatrix.exe
+          # SM's updater expects a zip (like Lykos' releases): a bare .exe named like the running
+          # app is renamed onto itself, then deleted as "the download"
+          7z a -tzip StabilityMatrix-win-x64.zip StabilityMatrix.exe
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Signed update manifest
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          pip install -q blake3 cryptography
+          dl="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          python .github/fork-updater/make_manifest.py StabilityMatrix-win-x64.zip "$APP_VERSION" \
+            "$dl/StabilityMatrix-win-x64.zip" "$dl/CHANGELOG.txt" update-v3.json
+
+      - name: GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" StabilityMatrix.exe StabilityMatrix-win-x64.zip update-v3.json CHANGELOG.txt \
+            --target "${{ github.sha }}" --title "Stability Matrix $APP_VERSION (mobile companion)" \
+            --notes-file CHANGELOG.txt --latest

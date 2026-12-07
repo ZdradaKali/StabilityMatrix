@@ -21,6 +21,21 @@ public class Settings
 
     public List<InstalledPackage> InstalledPackages { get; set; } = new();
 
+    /// <summary>
+    /// Enables the remote companion API (mobile app) HTTP server.
+    /// </summary>
+    public bool IsRemoteApiEnabled { get; set; }
+
+    /// <summary>
+    /// Port of the remote companion API, listening on all interfaces.
+    /// </summary>
+    public int RemoteApiPort { get; set; } = 7861;
+
+    /// <summary>
+    /// Access token required by the remote companion API. Generated on first start.
+    /// </summary>
+    public string? RemoteApiToken { get; set; }
+
     [JsonPropertyName("ActiveInstalledPackage")]
     public Guid? ActiveInstalledPackageId { get; set; }
 

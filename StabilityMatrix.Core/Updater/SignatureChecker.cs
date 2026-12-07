@@ -6,9 +6,13 @@ namespace StabilityMatrix.Core.Updater;
 public class SignatureChecker
 {
     private static readonly SignatureAlgorithm Algorithm = SignatureAlgorithm.Ed25519;
+    // Mobile companion fork: updates are signed by the fork's own release workflow
+    // (.github/workflows/fork-release.yml, secret UPDATE_SIGNING_KEY), not by LykosAI.
+    // The workflow replaces the key line below with the public half of that secret, so only
+    // release builds accept the fork's manifest; local builds keep this placeholder key.
     private const string UpdatePublicKey =
         "-----BEGIN PUBLIC KEY-----\n"
-        + "MCowBQYDK2VwAyEAqYXhKG1b0iOMnAZGBSBdFlFEWpFBIbIPQk0TtyE2SfI=\n"
+        + "MCowBQYDK2VwAyEAvH3B0ckTE8Cqi89RqqPhaL+g35rHRQTQ857HF8c+VEE=\n"
         + "-----END PUBLIC KEY-----\n";
 
     private readonly PublicKey publicKey;

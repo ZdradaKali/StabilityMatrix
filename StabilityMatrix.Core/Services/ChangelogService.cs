@@ -23,7 +23,7 @@ public partial class ChangelogService : IChangelogService
     private readonly DebugOptions debugOptions;
 
     /// <inheritdoc />
-    public string GitHubChangelogUrl => "https://github.com/LykosAI/StabilityMatrix/blob/main/CHANGELOG.md";
+    public string GitHubChangelogUrl => "https://github.com/ZdradaKali/StabilityMatrix/releases";
 
     private string UpdateManifestUrl =>
         debugOptions.UpdateManifestUrl ?? UpdateHelper.DefaultUpdateManifestUrl;

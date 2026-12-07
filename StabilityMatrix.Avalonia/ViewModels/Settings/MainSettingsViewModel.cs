@@ -480,6 +480,8 @@ public partial class MainSettingsViewModel : PageViewModelBase
 
         hardwareInfoUpdateTimer.Start();
 
+        LoadRemoteApiSettings();
+
         if (Compat.IsWindows)
         {
             UpdateRegistrySettings();
