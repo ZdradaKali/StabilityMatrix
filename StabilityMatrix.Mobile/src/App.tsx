@@ -2,17 +2,19 @@ import { useMemo, useState } from 'react'
 import { ApiError, loadConnection, saveConnection, SmApi, type Connection } from './api'
 import Packages from './pages/Packages'
 import Models from './pages/Models'
+import ModelBrowser from './pages/ModelBrowser'
 import Gallery from './pages/Gallery'
 import InferenceRoot from './pages/InferenceRoot'
 import Icon from './Icon'
 
-type Tab = 'packages' | 'inference' | 'models' | 'gallery' | 'settings'
+type Tab = 'packages' | 'inference' | 'models' | 'browser' | 'gallery' | 'settings'
 
 // Same pages, names and icons as the sidebar of Stability Matrix
 const TABS: { id: Tab; label: string; short: string; icon: string }[] = [
   { id: 'packages', label: 'Paquets', short: 'Paquets', icon: 'box' },
   { id: 'inference', label: 'Inférence', short: 'Inférence', icon: 'inference' },
   { id: 'models', label: 'Gestionnaire de checkpoints', short: 'Modèles', icon: 'checkpoints' },
+  { id: 'browser', label: 'Explorateur de modèles', short: 'Explorer', icon: 'browser' },
   { id: 'gallery', label: 'Explorateur de génération', short: 'Galerie', icon: 'outputs' },
 ]
 
@@ -89,7 +91,8 @@ export default function App() {
           <InferenceRoot api={api} active={tab === 'inference'} />
         </div>
         {tab === 'gallery' && <Gallery api={api} onReuse={() => setTab('inference')} />}
-        {tab === 'models' && <Models api={api} />}
+        {tab === 'models' && <Models api={api} onBrowse={() => setTab('browser')} />}
+        {tab === 'browser' && <ModelBrowser api={api} />}
         {tab === 'packages' && <Packages api={api} />}
         {tab === 'settings' && (
           <SettingsPage

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using StabilityMatrix.Avalonia.Services;
 using StabilityMatrix.Core.Api;
+using StabilityMatrix.Core.Extensions;
 using StabilityMatrix.Core.Models;
 using StabilityMatrix.Core.Models.Api;
 using StabilityMatrix.Core.Models.Database;
@@ -280,7 +281,8 @@ public static class ModelBrowserEndpoints
             {
                 baseModels = await services
                     .GetRequiredService<ICivitBaseModelTypeService>()
-                    .GetBaseModelTypes(includeAllOption: false);
+                    .GetBaseModelTypes(includeAllOption: false)
+                    .WaitAsync(TimeSpan.FromSeconds(8));
             }
             catch
             {
@@ -347,7 +349,7 @@ public static class ModelBrowserEndpoints
 
                 try
                 {
-                    var response = await Civit().GetModels(request);
+                    var response = await Civit().GetModels(request).WaitAsync(TimeSpan.FromSeconds(30));
                     return Results.Ok(
                         new
                         {
@@ -367,13 +369,15 @@ public static class ModelBrowserEndpoints
         {
             try
             {
-                var model = await Civit().GetModelById(id);
+                var model = await Civit().GetModelById(id).WaitAsync(TimeSpan.FromSeconds(30));
                 var installed = Installed();
                 installed.TryGetValue(id, out var entry);
                 return Results.Ok(
                     new
                     {
                         model,
+                        // Models folder the desktop app downloads this type into (sub folders go under it)
+                        folder = SafeFolder(model.Type),
                         installedVersionIds = entry.Versions ?? [],
                         hasUpdate = entry.HasUpdate,
                     }
@@ -384,6 +388,18 @@ public static class ModelBrowserEndpoints
                 return Results.Problem($"CivitAI: {e.Message}");
             }
         });
+    }
+
+    private static string? SafeFolder(CivitModelType type)
+    {
+        try
+        {
+            return type.ConvertTo<SharedFolderType>().GetStringValue();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static object CardDto(

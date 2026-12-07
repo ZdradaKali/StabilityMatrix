@@ -68,6 +68,8 @@ export class SmApi {
       try {
         const text = await res.text()
         if (text) msg = text
+        // ASP.NET problem details: keep only the message
+        if (text.startsWith('{')) msg = JSON.parse(text).detail ?? JSON.parse(text).title ?? text
       } catch {
         /* ignore */
       }
@@ -114,6 +116,31 @@ export class SmApi {
     this.post<{ started: boolean; folder: string }>('/api/models/download/civitai', { modelId, versionId, subFolder })
   downloads = () => this.get<Download[]>('/api/downloads')
 
+  // ---- Checkpoint manager ----
+  modelList = (q: { type?: string; search?: string; folder?: string; sort?: string; updatesOnly?: boolean }) => {
+    const p = new URLSearchParams()
+    for (const [k, v] of Object.entries(q)) if (v) p.set(k, String(v))
+    return this.get<Model[]>(`/api/models?${p}`)
+  }
+  modelFolders = () => this.get<{ total: number; folders: ModelFolder[] }>('/api/models/folders')
+  modelInfo = (path: string) => this.get<ModelInfo>(`/api/models/info?path=${encodeURIComponent(path)}`)
+  renameModel = (path: string, name: string) => this.post<{ relativePath: string }>('/api/models/rename', { path, name })
+  moveModel = (path: string, folder: string) => this.post<{ relativePath: string }>('/api/models/move', { path, folder })
+  createFolder = (parent: string, name: string) => this.post<{ path: string }>('/api/models/folders', { parent, name })
+  findMetadata = (path: string, force = false) =>
+    this.post<{ status: string; name: string | null }>('/api/models/metadata', { path, force })
+  checkUpdates = () => this.post<{ updates: number }>('/api/models/check-updates')
+
+  // ---- CivitAI (through the PC) ----
+  civitOptions = () => this.get<CivitOptions>('/api/civitai/options')
+  civitModels = (q: Record<string, string | number | undefined>) => {
+    const p = new URLSearchParams()
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') p.set(k, String(v))
+    return this.get<{ items: CivitCard[]; nextCursor: string | null }>(`/api/civitai/models?${p}`)
+  }
+  civitModel = (id: number) =>
+    this.get<{ model: CivitModel; folder: string | null; installedVersionIds: number[]; hasUpdate: boolean }>(`/api/civitai/models/${id}`)
+
   gallery = (offset: number, limit: number, kind?: 'image' | 'video') =>
     this.get<{ total: number; items: GalleryItem[] }>(
       `/api/gallery?offset=${offset}&limit=${limit}${kind ? `&kind=${kind}` : ''}`,
@@ -148,6 +175,102 @@ export interface Model {
   hasPreview: boolean
   hasUpdate: boolean
   categories: string[]
+  folder: string
+  civitVersionId: number | null
+  latestVersion: string | null
+  connected: boolean
+  source: string | null
+  importedAt: string | null
+}
+
+export interface ModelFolder {
+  path: string
+  name: string
+  count: number
+  children: ModelFolder[]
+}
+
+export interface ModelInfo extends Model {
+  hasEarlyAccessUpdateOnly: boolean
+  latestVersionId: number | null
+  size: number | null
+  modified: string | null
+  sourceUrl: string | null
+  modelType: string | null
+  author: string | null
+  description: string | null
+  versionDescription: string | null
+  tags: string[] | null
+  nsfw: boolean | null
+  sha256: string | null
+  blake3: string | null
+  thumbnailUrl: string | null
+}
+
+export interface CivitOptions {
+  sorts: string[]
+  periods: string[]
+  types: string[]
+  baseModels: string[]
+  showNsfw: boolean
+}
+
+export interface CivitCard {
+  id: number
+  name: string
+  type: string
+  nsfw: boolean
+  creator: string | null
+  creatorImage: string | null
+  baseModel: string | null
+  image: string | null
+  imageType: string | null
+  imageNsfwLevel: number | null
+  downloads: number | null
+  likes: number | null
+  installed: boolean
+  hasUpdate: boolean
+}
+
+export interface CivitImage {
+  url: string
+  nsfwLevel: number | null
+  width: number | null
+  height: number | null
+  type: string
+}
+
+export interface CivitFile {
+  id: number
+  sizeKB: number
+  name: string
+  type: string | number
+  primary: boolean
+  metadata?: { fp?: string | null; size?: string | null; format?: string | null } | null
+}
+
+export interface CivitVersion {
+  id: number
+  name: string
+  description: string | null
+  trainedWords: string[] | null
+  baseModel: string | null
+  files: CivitFile[] | null
+  images: CivitImage[] | null
+  stats?: { downloadCount?: number; thumbsUpCount?: number } | null
+  publishedAt: string | null
+}
+
+export interface CivitModel {
+  id: number
+  name: string
+  description: string | null
+  type: string | number
+  nsfw: boolean
+  tags: string[]
+  creator: { username: string; image: string | null } | null
+  stats: { downloadCount?: number; thumbsUpCount?: number; favoriteCount?: number; commentCount?: number } | null
+  modelVersions: CivitVersion[] | null
 }
 
 export interface Download {

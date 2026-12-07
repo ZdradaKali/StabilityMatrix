@@ -141,6 +141,12 @@ public static class RemoteApiEndpoints
             hasPreview = m.PreviewImageRelativePath is not null,
             hasUpdate = m.HasUpdate,
             categories = m.Categories,
+            folder = Path.GetDirectoryName(m.RelativePath)?.Replace('\\', '/') ?? "",
+            civitVersionId = m.ConnectedModelInfo?.VersionId,
+            latestVersion = m.LatestModelInfo?.ModelVersions?.FirstOrDefault()?.Name,
+            connected = m.HasConnectedModel,
+            source = m.ConnectedModelInfo?.Source?.ToString(),
+            importedAt = m.ConnectedModelInfo?.ImportedAt,
         };
 
     private static void MapModels(
@@ -158,26 +164,73 @@ public static class RemoteApiEndpoints
             )
         );
 
-        api.MapGet("/models", (string? type, string? search) =>
-        {
-            IEnumerable<LocalModelFile> files = modelIndex.ModelIndex.SelectMany(kv => kv.Value);
-            if (!string.IsNullOrEmpty(type))
+        api.MapGet(
+            "/models",
+            (
+                string? type,
+                string? search,
+                string? folder,
+                string? sort,
+                bool? updatesOnly,
+                string? baseModel
+            ) =>
             {
-                if (!Enum.TryParse<SharedFolderType>(type, true, out var t))
-                    return Results.BadRequest("Unknown type");
-                files = modelIndex.FindByModelType(t);
-            }
+                IEnumerable<LocalModelFile> files = modelIndex.ModelIndex.SelectMany(kv => kv.Value);
+                if (!string.IsNullOrEmpty(type))
+                {
+                    if (!Enum.TryParse<SharedFolderType>(type, true, out var t))
+                        return Results.BadRequest("Unknown type");
+                    files = modelIndex.FindByModelType(t);
+                }
 
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                files = files.Where(f =>
-                    f.RelativePath.Contains(search, StringComparison.OrdinalIgnoreCase)
-                    || f.DisplayModelName.Contains(search, StringComparison.OrdinalIgnoreCase)
-                );
-            }
+                if (!string.IsNullOrWhiteSpace(search))
+                {
+                    files = files.Where(f =>
+                        f.RelativePath.Contains(search, StringComparison.OrdinalIgnoreCase)
+                        || f.DisplayModelName.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    );
+                }
 
-            return Results.Ok(files.OrderBy(f => f.RelativePath).Select(ToDto));
-        });
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    var prefix = folder.Replace('\\', '/').TrimEnd('/') + "/";
+                    files = files.Where(f =>
+                        f.RelativePath.Replace('\\', '/')
+                            .StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    );
+                }
+                if (updatesOnly == true)
+                    files = files.Where(f => f.HasUpdate);
+                if (!string.IsNullOrEmpty(baseModel))
+                    files = files.Where(f =>
+                        string.Equals(
+                            f.ConnectedModelInfo?.BaseModel,
+                            baseModel,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    );
+
+                // Same sort options as the desktop checkpoint manager
+                files = sort switch
+                {
+                    "name" => files.OrderBy(f => f.DisplayModelName, StringComparer.OrdinalIgnoreCase),
+                    "base" => files
+                        .OrderBy(f => f.ConnectedModelInfo?.BaseModel ?? "~")
+                        .ThenBy(f => f.DisplayModelName),
+                    "date" => files.OrderByDescending(f =>
+                        f.ConnectedModelInfo?.ImportedAt ?? DateTimeOffset.MinValue
+                    ),
+                    "size" => files.OrderByDescending(f =>
+                    {
+                        var full = f.GetFullPath(settings.ModelsDirectory);
+                        return File.Exists(full) ? new FileInfo(full).Length : 0;
+                    }),
+                    _ => files.OrderBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase),
+                };
+
+                return Results.Ok(files.Select(ToDto));
+            }
+        );
 
         api.MapGet("/models/preview", (string path) =>
         {
