@@ -45,6 +45,17 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
   const saveTimer = useRef<number | undefined>(undefined)
 
   const tab = tabs.find((t) => t.index === tabIndex) ?? tabs[0]
+  const stripRef = useRef<HTMLDivElement>(null)
+
+  // Bring the selected tab into view in the strip (horizontal only: never move the page)
+  useEffect(() => {
+    const strip = stripRef.current
+    const chip = strip?.querySelector<HTMLElement>('[data-active]')
+    if (!strip || !chip) return
+    const left = chip.offsetLeft - strip.offsetLeft
+    if (left < strip.scrollLeft || left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth - 48)
+      strip.scrollTo({ left: Math.max(0, left - 16), behavior: 'smooth' })
+  }, [tab?.index, tabs.length])
 
   const refresh = useCallback(
     async (takeState = false) => {
@@ -271,14 +282,18 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
         />
       )}
 
-      <div className="chips tab-strip">
+      <div className="chips tab-strip" ref={stripRef}>
         {tabs.map((t) => (
-          <div key={t.index} className={`chip tab-chip ${t.index === tab?.index ? 'active' : ''}`}>
+          <div
+            key={t.index}
+            className={`chip tab-chip ${t.index === tab?.index ? 'active' : ''}`}
+            data-active={t.index === tab?.index || undefined}
+          >
             <button className="tab-chip-main" onClick={() => setTabIndex(t.index)}>
               <Icon name={PROJECT_ICONS[t.type] ?? 'ptImage'} size={15} />
-              {t.title}
+              {tabLabel(t.title, t.type)}
             </button>
-            <button className="tab-chip-close" aria-label="Fermer l'onglet" onClick={() => closeTab(t.index, t.title)}>
+            <button className="tab-chip-close" aria-label="Fermer l'onglet" onClick={() => closeTab(t.index, tabLabel(t.title, t.type))}>
               <Icon name="dismiss" size={12} />
             </button>
           </div>
@@ -706,6 +721,21 @@ function structuredCloneSafe<T>(v: T): T {
 }
 
 // Icons of SM's "New Project" picker (InferenceProjectTypeExtensions)
+/** Short names for untitled tabs, so two "New Project" tabs can be told apart. */
+const PROJECT_NAMES: Record<string, string> = {
+  TextToImage: 'Texte → image',
+  ImageToImage: 'Image → image',
+  Upscale: 'Upscale',
+  WanTextToVideo: 'Texte → vidéo',
+  WanImageToVideo: 'Image → vidéo',
+  FluxTextToImage: 'Flux',
+  ImageToVideo: 'SVD',
+}
+
+function tabLabel(title: string, type: string) {
+  return !title || title === 'New Project' ? (PROJECT_NAMES[type] ?? title) : title
+}
+
 const PROJECT_ICONS: Record<string, string> = {
   TextToImage: 'ptImage',
   ImageToImage: 'ptImageMultiple',

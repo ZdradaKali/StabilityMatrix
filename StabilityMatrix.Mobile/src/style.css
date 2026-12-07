@@ -602,3 +602,9 @@ select.compact { max-width: 130px; padding: 6px 8px; font-size: .8rem; }
 .mask-stage img, .mask-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .mask-stage img { user-select: none; -webkit-user-drag: none; }
 .mask-stage canvas { opacity: 0.6; }
+
+/* Keep "+ new project" reachable when the tab strip scrolls */
+.tab-strip > .chip:last-child {
+  position: sticky; right: 0; z-index: 1; flex: none;
+  background: var(--control); box-shadow: -10px 0 12px 2px var(--bg);
+}

@@ -43,14 +43,14 @@ export default function App() {
     )
   }
 
-  const title = tab === 'settings' ? 'Settings' : TABS.find((t) => t.id === tab)!.label
+  const title = tab === 'settings' ? 'Paramètres' : TABS.find((t) => t.id === tab)!.label
 
   return (
     <div className="app">
       <header className="topbar">
         <img className="topbar-logo" src="sm-logo.png" alt="" width={24} height={24} />
         <h1 className="page-title ellipsis grow">{title}</h1>
-        <button className="icon-btn nav-toggle topbar-settings" aria-label="Settings" onClick={() => setTab('settings')}>
+        <button className="icon-btn nav-toggle topbar-settings" aria-label="Paramètres" onClick={() => setTab('settings')}>
           <Icon name="settings" />
         </button>
       </header>
@@ -68,9 +68,9 @@ export default function App() {
           </button>
         ))}
         <div className="grow" />
-        <button className={`nav-item ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')} title="Settings">
+        <button className={`nav-item ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')} title="Paramètres">
           <Icon name="settings" />
-          <span className="nav-label">Settings</span>
+          <span className="nav-label">Paramètres</span>
         </button>
       </nav>
 
@@ -114,7 +114,7 @@ export default function App() {
 function SettingsPage({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => void }) {
   return (
     <div className="stack">
-      <div className="section-title">Remote Access</div>
+      <div className="section-title">Accès à distance</div>
       <div className="card stack">
         <div className="row gap">
           <Icon name="plug" />

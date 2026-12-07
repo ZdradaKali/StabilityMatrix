@@ -164,8 +164,8 @@ export default function Models({ api, onBrowse }: { api: SmApi; onBrowse?: () =>
           <button className="ghost small" onClick={newFolder} title="Nouveau dossier">
             <Icon name="add" size={16} /> Dossier
           </button>
-          <button className="ghost small" onClick={() => setShowDownload(true)} title="Lien CivitAI">
-            <Icon name="link" size={16} />
+          <button className="ghost small" onClick={() => setShowDownload(true)} title="Télécharger depuis un lien CivitAI">
+            <Icon name="link" size={16} /> Lien
           </button>
         </div>
 
