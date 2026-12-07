@@ -77,6 +77,11 @@ Phone (PWA) ──HTTP/WS + token──▶ Stability Matrix (embedded Kestrel se
 | GET | `/api/gallery?offset=&limit=&kind=image\|video` | List generated media |
 | GET / DELETE | `/api/gallery/file?path=` | Get or delete a file |
 | GET | `/api/comfy/status` | Whether ComfyUI is reachable |
+| GET / POST | `/api/inference`, `/api/inference/tabs` | Stability Matrix Inference tabs (state, progress, outputs), add a tab |
+| GET | `/api/inference/models` | Models, LoRA (with trigger words), BBox/SAM, samplers, size presets |
+| PUT | `/api/inference/tabs/{i}/state` | Edit a tab with SM's own saved-state JSON |
+| POST | `/api/inference/tabs/{i}/model`, `/generate`, `/cancel`, `/load-image` | Pick a model, run, stop, reuse an image's settings |
+| GET / POST | `/api/inference/tabs/{i}/stacks`, `/stacks/add`, `/stacks/remove` | Module stacks (Steps, Addons, Styles, LoRA): list, add, remove |
 | * | `/comfy/*` | Proxy to the ComfyUI API (`/prompt`, `/ws`, `/view`, `/object_info`…) |
 
 ## Development

@@ -136,3 +136,17 @@ label.inline { display: inline-flex; flex-direction: row; align-items: center; g
 .picker-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; }
 .picker-item { border: 0; background: none; padding: 8px 4px; border-radius: 10px; text-align: left; }
 .picker-item.active { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* Inference modules */
+.section-title { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 6px 4px -4px; }
+details.card > summary:has(.icon-btn) { display: flex; align-items: center; gap: 8px; }
+details.card > summary:has(.icon-btn)::after { order: 3; }
+.icon-btn { padding: 4px 10px; background: none; border-color: transparent; color: var(--muted); }
+.add-btn { width: 100%; border-style: dashed; background: none; color: var(--muted); text-align: center; }
+select.add-btn { text-align-last: center; }
+.toggle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.toggle-grid label.inline { font-size: .9rem; }
+.lora-card { border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+.lora-card.off { opacity: .55; }
+.num-small { width: 72px; flex-shrink: 0; }
+.grow-0 { flex-shrink: 0; min-width: 64px; }

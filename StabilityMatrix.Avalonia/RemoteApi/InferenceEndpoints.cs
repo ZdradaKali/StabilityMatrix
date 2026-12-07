@@ -7,6 +7,7 @@ using StabilityMatrix.Avalonia.Extensions;
 using StabilityMatrix.Avalonia.Services;
 using StabilityMatrix.Avalonia.ViewModels;
 using StabilityMatrix.Avalonia.ViewModels.Base;
+using StabilityMatrix.Core.Models;
 using StabilityMatrix.Core.Models.FileInterfaces;
 using StabilityMatrix.Core.Services;
 
@@ -61,6 +62,18 @@ public static class InferenceEndpoints
             })
         );
 
+        group.MapPost("/tabs", async (AddTabRequest req) =>
+        {
+            if (!Enum.TryParse<Core.Models.Inference.InferenceProjectType>(req.Type, true, out var type))
+                return Results.BadRequest("Unknown tab type");
+            return await RemoteApiServer.OnUiThread(() =>
+            {
+                var inference = Inference();
+                inference.AddTabCommand.Execute(type);
+                return Task.FromResult(Results.Ok(new { index = inference.Tabs.Count - 1 }));
+            });
+        });
+
         group.MapPost("/connect", async () =>
         {
             var client = Client();
@@ -98,8 +111,24 @@ public static class InferenceEndpoints
                             clips = c.ClipModels.Select(m => m.RelativePath),
                             vaes = c.VaeModels.Select(m => m.RelativePath),
                             loras = c.LoraModels.Select(m => m.RelativePath),
+                            loraInfo = c.LoraModels.Select(m => new
+                            {
+                                path = m.RelativePath,
+                                name = m.Local?.ConnectedModelInfo?.ModelName ?? m.ShortDisplayName,
+                                version = m.Local?.ConnectedModelInfo?.VersionName,
+                                fileName = m.FileName,
+                                previewPath = m.Local?.PreviewImageRelativePath is not null
+                                    ? m.Local.RelativePath
+                                    : null,
+                                baseModel = m.Local?.ConnectedModelInfo?.BaseModel,
+                                triggerWords = m.Local?.ConnectedModelInfo?.TrainedWordsString,
+                            }),
+                            ultralytics = c.UltralyticsModels.Select(m => m.RelativePath),
+                            sams = c.SamModels.Select(m => m.RelativePath),
+                            promptExpansions = c.PromptExpansionModels.Select(m => m.RelativePath),
                             controlNets = c.ControlNetModels.Select(m => m.RelativePath),
                             upscalers = c.Upscalers.Select(u => u.Name),
+                            resolutions = settings.Settings.SavedInferenceDimensions,
                             samplers = c.Samplers.Select(s => s.Name),
                             schedulers = c.Schedulers.Select(s => s.Name),
                         }
@@ -115,6 +144,7 @@ public static class InferenceEndpoints
                 if (GetTab(index) is not { } tab)
                     return Task.FromResult(Results.NotFound());
                 tab.LoadStateFromJsonObject(state);
+                NormalizeModelFiles(tab, Client());
                 return Task.FromResult(Results.Ok(new { state = tab.SaveStateToJsonObject() }));
             });
         });
@@ -193,6 +223,60 @@ public static class InferenceEndpoints
             });
         });
 
+        // Editable module stacks of a tab (LoRA, sampler add-ons, steps, styles...), located in the
+        // tab state by content so the phone knows where each one lives.
+        group.MapGet("/tabs/{index:int}/stacks", async (int index) =>
+        {
+            return await RemoteApiServer.OnUiThread(() =>
+            {
+                if (GetTab(index) is not { } tab)
+                    return Task.FromResult(Results.NotFound());
+                var stacks = FindStacks(tab)
+                    .Select(x => new
+                    {
+                        path = x.Path,
+                        title = x.Stack.Title,
+                        available = x.Stack.AvailableModules.Select(t => new
+                        {
+                            type = t.Name,
+                            name = ModuleDisplayName(t.Name),
+                        }),
+                    });
+                return Task.FromResult(Results.Ok(stacks));
+            });
+        });
+
+        group.MapPost("/tabs/{index:int}/stacks/add", async (int index, StackModuleRequest req) =>
+        {
+            return await RemoteApiServer.OnUiThread(() =>
+            {
+                if (GetTab(index) is not { } tab)
+                    return Task.FromResult(Results.NotFound());
+                var stack = FindStacks(tab).FirstOrDefault(x => x.Path == req.Path).Stack;
+                var type = stack?.AvailableModules.FirstOrDefault(t => t.Name == req.Type);
+                if (stack is null || type is null)
+                    return Task.FromResult(Results.BadRequest("Unknown stack or module"));
+                stack.AddModuleCommand.Execute(type);
+                return Task.FromResult(Results.Ok(new { state = tab.SaveStateToJsonObject() }));
+            });
+        });
+
+        group.MapPost("/tabs/{index:int}/stacks/remove", async (int index, StackModuleRequest req) =>
+        {
+            return await RemoteApiServer.OnUiThread(() =>
+            {
+                if (GetTab(index) is not { } tab)
+                    return Task.FromResult(Results.NotFound());
+                var stack = FindStacks(tab).FirstOrDefault(x => x.Path == req.Path).Stack;
+                if (stack is null || req.Index is not { } i || i < 0 || i >= stack.Cards.Count)
+                    return Task.FromResult(Results.BadRequest("Unknown stack or module"));
+                var card = stack.Cards[i];
+                stack.Cards.RemoveAt(i);
+                (card as IDisposable)?.Dispose();
+                return Task.FromResult(Results.Ok(new { state = tab.SaveStateToJsonObject() }));
+            });
+        });
+
         InferenceTabViewModelBase? GetTab(int index)
         {
             var tabs = Inference().Tabs;
@@ -205,6 +289,190 @@ public static class InferenceEndpoints
     public record AddTabRequest(string Type);
 
     public record SelectModelRequest(string Path);
+
+    public record StackModuleRequest(string Path, string? Type, int? Index);
+
+    private static string ModuleDisplayName(string typeName) =>
+        typeName switch
+        {
+            "HiresFixModule" or "FluxHiresFixModule" => "Hires fix",
+            "FaceDetailerModule" => "Face Detailer",
+            "UpscalerModule" => "Upscaler",
+            "LoraModule" => "LoRA / LyCORIS",
+            "NRSModule" => "Negative Rejection Steering (NRS)",
+            "PromptExpansionModule" => "Prompt Expansion",
+            "SaveImageModule" => "Sauvegarde intermédiaire",
+            "CfzCudnnToggleModule" => "CUDNN toggle",
+            _ => System.Text.RegularExpressions.Regex.Replace(
+                typeName.Replace("Module", ""),
+                "(?<=[a-z])(?=[A-Z])",
+                " "
+            ),
+        };
+
+    /// <summary>
+    /// Finds the editable stacks reachable from a tab, with the path of their state in the tab state.
+    /// Each view model is located inside the state of its parent card, so empty stacks that look
+    /// alike (no modules yet) are still told apart.
+    /// </summary>
+    private static List<(string Path, ViewModels.Inference.StackEditableCardViewModel Stack)> FindStacks(
+        InferenceTabViewModelBase tab
+    )
+    {
+        var state = tab.SaveStateToJsonObject();
+        var result = new List<(string, ViewModels.Inference.StackEditableCardViewModel)>();
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var claimed = new HashSet<string>();
+
+        void Visit(object obj, int depth, string parentPath)
+        {
+            if (depth > 5 || !seen.Add(obj))
+                return;
+
+            var path = parentPath;
+            if (depth > 0 && obj is LoadableViewModelBase vm)
+            {
+                var root = parentPath.Length == 0 ? state : Resolve(state, parentPath);
+                if (FindPath(root, vm.SaveStateToJsonObject(), parentPath, claimed) is { } found)
+                {
+                    path = found;
+                    if (obj is ViewModels.Inference.StackEditableCardViewModel stack)
+                    {
+                        claimed.Add(found);
+                        result.Add((found, stack));
+                    }
+                }
+                else if (obj is ViewModels.Inference.StackEditableCardViewModel)
+                {
+                    return;
+                }
+            }
+
+            if (
+                obj
+                is ViewModels.Inference.StackViewModelBase baseStack
+                    and not ViewModels.Inference.StackEditableCardViewModel
+            )
+            {
+                foreach (var card in baseStack.Cards)
+                    Visit(card, depth + 1, path);
+            }
+
+            foreach (
+                var prop in obj.GetType()
+                    .GetProperties(
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
+                    )
+            )
+            {
+                if (
+                    prop.GetIndexParameters().Length == 0
+                    && typeof(LoadableViewModelBase).IsAssignableFrom(prop.PropertyType)
+                    && prop.GetValue(obj) is { } child
+                )
+                    Visit(child, depth + 1, path);
+            }
+        }
+
+        Visit(tab, 0, "");
+        return result;
+    }
+
+    /// <summary>
+    /// Model fields loaded from JSON (BBox, SAM, prompt expansion...) are new instances; swap them
+    /// for the matching instances of the client manager lists so the desktop combo boxes show them.
+    /// </summary>
+    private static void NormalizeModelFiles(object root, IInferenceClientManager c)
+    {
+        var known = c
+            .AllModels.Concat(c.VaeModels)
+            .Concat(c.LoraModels)
+            .Concat(c.ControlNetModels)
+            .Concat(c.PromptExpansionModels)
+            .Concat(c.UltralyticsModels)
+            .Concat(c.SamModels)
+            .Concat(c.ClipModels)
+            .Concat(c.UnetModels)
+            .Where(m => !m.IsNone && !m.IsDefault)
+            .ToList();
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
+        void Visit(object obj, int depth)
+        {
+            if (depth > 8 || !seen.Add(obj))
+                return;
+            if (obj is ViewModels.Inference.StackViewModelBase stack)
+                foreach (var card in stack.Cards)
+                    Visit(card, depth + 1);
+            foreach (
+                var prop in obj.GetType()
+                    .GetProperties(
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
+                    )
+            )
+            {
+                if (prop.GetIndexParameters().Length != 0)
+                    continue;
+                if (prop.PropertyType == typeof(HybridModelFile) && prop.CanWrite)
+                {
+                    if (
+                        prop.GetValue(obj) is not HybridModelFile current
+                        || current.IsNone
+                        || current.IsDefault
+                    )
+                        continue;
+                    if (known.Any(k => ReferenceEquals(k, current)))
+                        continue;
+                    string path;
+                    try
+                    {
+                        path = current.RelativePath;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+                    if (known.FirstOrDefault(k => k.RelativePath == path) is { } match)
+                        prop.SetValue(obj, match);
+                }
+                else if (
+                    typeof(LoadableViewModelBase).IsAssignableFrom(prop.PropertyType)
+                    && prop.GetValue(obj) is { } child
+                )
+                {
+                    Visit(child, depth + 1);
+                }
+            }
+        }
+
+        Visit(root, 0);
+    }
+
+    private static JsonNode? Resolve(JsonNode? node, string path)
+    {
+        foreach (var key in path.Split('.'))
+            node = node is JsonObject o ? o[key] : null;
+        return node;
+    }
+
+    private static string? FindPath(JsonNode? node, JsonNode target, string path, HashSet<string> claimed)
+    {
+        if (node is null)
+            return null;
+        if (path.Length > 0 && !claimed.Contains(path) && JsonNode.DeepEquals(node, target))
+            return path;
+        if (node is JsonObject obj)
+        {
+            foreach (var (key, value) in obj)
+            {
+                if (key.StartsWith('$'))
+                    continue;
+                if (FindPath(value, target, path.Length == 0 ? key : $"{path}.{key}", claimed) is { } found)
+                    return found;
+            }
+        }
+        return null;
+    }
 
     private static object TabDto(InferenceTabViewModelBase tab, int index, bool selected, string imagesRoot)
     {

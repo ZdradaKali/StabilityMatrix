@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SmApi } from '../api'
-import ModelPicker, { type PickerModel } from '../ModelPicker'
+import ModelPicker from '../ModelPicker'
+import { CardFields, LORA_STACK, LoraSection, StackSection, type Json, type Models, type StackInfo } from './ModuleCards'
 
 // Remote control of the Inference tabs of Stability Matrix itself: the phone edits the same
 // tab state as the desktop app and Stability Matrix runs the generation with all its features.
-
-type Json = any // tab state is SM's own JSON, edited in place
 
 interface Tab {
   index: number
@@ -18,40 +17,7 @@ interface Tab {
   outputs: string[] | null
 }
 
-interface Models {
-  all: PickerModel[]
-  vaes: string[]
-  loras: string[]
-  upscalers: string[]
-  samplers: string[]
-  schedulers: string[]
-}
-
 const TAB_KEY = 'sm-mobile-sm-tab'
-
-// Labels of the fields shown, with the SM flag that turns each one on (as in the desktop cards)
-const NUMBER_FIELDS: { key: string; label: string; flag?: string; step: number; min?: number; max?: number }[] = [
-  { key: 'Steps', label: 'Steps', step: 1, min: 1, max: 150 },
-  { key: 'RefinerSteps', label: 'Steps du refiner', flag: 'IsRefinerStepsEnabled', step: 1, min: 1 },
-  { key: 'CfgScale', label: 'CFG', flag: 'IsCfgScaleEnabled', step: 0.5, min: 0, max: 30 },
-  { key: 'DenoiseStrength', label: 'Denoise', flag: 'IsDenoiseStrengthEnabled', step: 0.05, min: 0, max: 1 },
-  { key: 'Width', label: 'Largeur', flag: 'IsDimensionsEnabled', step: 8, min: 64 },
-  { key: 'Height', label: 'Hauteur', flag: 'IsDimensionsEnabled', step: 8, min: 64 },
-  { key: 'Length', label: 'Longueur (images)', flag: 'IsLengthEnabled', step: 1, min: 1 },
-  { key: 'Scale', label: 'Facteur', step: 0.05, min: 1, max: 8 },
-  { key: 'BatchSize', label: 'Images par lot', step: 1, min: 1, max: 16 },
-  { key: 'BatchCount', label: 'Nombre de lots', step: 1, min: 1, max: 100 },
-]
-
-const MODULE_NAMES: Record<string, string> = {
-  HiresFixModule: 'Hires fix',
-  UpscalerModule: 'Upscale',
-  FaceDetailerModule: 'Face detailer',
-  ControlNetModule: 'ControlNet',
-  FreeUModule: 'FreeU',
-  LayerDiffuseModule: 'Layer diffuse',
-  SaveImageModule: 'Sauvegarde',
-}
 
 export default function SmInference({ api, active }: { api: SmApi; active: boolean }) {
   const [connected, setConnected] = useState<boolean | null>(null)
@@ -59,6 +25,7 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
   const [tabIndex, setTabIndex] = useState<number>(() => Number(localStorage.getItem(TAB_KEY) ?? 0))
   const [state, setState] = useState<Json | null>(null)
   const [models, setModels] = useState<Models | null>(null)
+  const [stacks, setStacks] = useState<StackInfo[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const dirty = useRef(false)
@@ -87,7 +54,13 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
     if (!active) return
     refresh(true)
     api.get<Models>('/api/inference/models').then(setModels, () => {})
-  }, [active, tabIndex]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, tabIndex])
+
+  // Module stacks of the tab (Steps, Addons, Styles, LoRA) and the modules each one accepts
+  useEffect(() => {
+    if (!active || !tab) return
+    api.get<StackInfo[]>(`/api/inference/tabs/${tab.index}/stacks`).then(setStacks, () => setStacks([]))
+  }, [active, tab?.index, tab?.type]) // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reload when the gallery sends an image's settings to this tab
   useEffect(() => {
@@ -137,6 +110,32 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
     }
   }
 
+  /** Add or remove a module, like the + and the ✕ of the desktop cards. */
+  async function stackAction(action: 'add' | 'remove', path: string, typeOrIndex: string | number) {
+    setBusy(true)
+    try {
+      if (dirty.current) await save(state)
+      const body = action === 'add' ? { path, type: typeOrIndex } : { path, index: typeOrIndex }
+      const r = await api.post<{ state: Json }>(`/api/inference/tabs/${tab.index}/stacks/${action}`, body)
+      if (action === 'add') {
+        // A module the user adds is meant to be used: turn it on (and SM's LoRA section with it)
+        const next = structuredCloneSafe(r.state)
+        const list = path.split('.').reduce((n: Json, k) => n?.[k], next)?.$values
+        if (list?.length) list[list.length - 1].IsEnabled = true
+        if (path === LORA_STACK) next.Model.IsExtraNetworksEnabled = true
+        setState(next)
+        await save(next)
+      } else setState(r.state)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const onAdd = (path: string, type: string) => stackAction('add', path, type)
+  const onRemove = (path: string, index: number) => stackAction('remove', path, index)
+  const stackAt = (path: string) => stacks.find((x) => x.path === path)
+
   async function generate() {
     setError(null)
     try {
@@ -172,8 +171,9 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
   const model = state.Model
   const sampler = state.Sampler
   const prompt = state.Prompt
-  const modules: Json[] = state.Modules?.$values ?? []
-  const loraName = (p: string) => p.replace(/\.[^.]+$/, '').split(/[\\/]/).pop()
+  const special = [LORA_STACK, 'Sampler.Modules', 'Prompt.ModulesCardState']
+  const otherStacks = stacks.filter((x) => !special.includes(x.path))
+  const stackProps = { state, models, busy, edit, onAdd, onRemove }
 
   return (
     <div className="stack">
@@ -263,6 +263,7 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
               </select>
             </label>
           )}
+          {stackAt(LORA_STACK) && <LoraSection api={api} {...stackProps} />}
         </div>
       )}
 
@@ -280,24 +281,10 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
             value={prompt.NegativePrompt ?? ''}
             onChange={(e) => edit((s) => (s.Prompt.NegativePrompt = e.target.value))}
           />
-          {models && models.loras.length > 0 && (
-            <select
-              value=""
-              onChange={(e) =>
-                e.target.value &&
-                edit((s) => (s.Prompt.Prompt = `${s.Prompt.Prompt ?? ''}${s.Prompt.Prompt ? ', ' : ''}<lora:${loraName(e.target.value)}:1>`))
-              }
-            >
-              <option value="">+ Ajouter un LoRA au prompt</option>
-              {models.loras.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          )}
         </div>
       )}
+
+      {stackAt('Prompt.ModulesCardState') && <StackSection stack={stackAt('Prompt.ModulesCardState')!} {...stackProps} />}
 
       {sampler && (
         <details className="card" open>
@@ -309,6 +296,12 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
           />
         </details>
       )}
+
+      {stackAt('Sampler.Modules') && <StackSection stack={stackAt('Sampler.Modules')!} {...stackProps} />}
+
+      {otherStacks.map((st) => (
+        <StackSection key={st.path} stack={st} {...stackProps} />
+      ))}
 
       {(state.BatchSize || state.Seed) && (
         <details className="card">
@@ -344,105 +337,10 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
         </details>
       )}
 
-      {modules.map((m, i) => (
-        <details key={i} className="card" open={!!m.IsEnabled}>
-          <summary>
-            <label className="row inline" onClick={(e) => e.stopPropagation()}>
-              <input
-                type="checkbox"
-                checked={!!m.IsEnabled}
-                onChange={(e) => edit((s) => (s.Modules.$values[i].IsEnabled = e.target.checked))}
-              />
-              {MODULE_NAMES[m.$type] ?? m.$type?.replace(/Module$/, '')}
-            </label>
-          </summary>
-          <div className="stack">
-            {(m.$values ?? []).map((card: Json, j: number) => (
-              <CardFields
-                key={j}
-                obj={card}
-                models={models}
-                onChange={(k, v) => edit((s) => (s.Modules.$values[i].$values[j][k] = v))}
-              />
-            ))}
-          </div>
-        </details>
-      ))}
-
       <div className="generate-bar">
         <button className="primary big" disabled={!connected || tab?.isGenerating} onClick={generate}>
           {tab?.isGenerating ? 'Génération…' : 'Générer'}
         </button>
-      </div>
-    </div>
-  )
-}
-
-/** Shows the fields of one SM card that are turned on, like the desktop card does. */
-function CardFields({
-  obj,
-  models,
-  onChange,
-}: {
-  obj: Json
-  models: Models | null
-  onChange: (key: string, value: unknown) => void
-}) {
-  const shown = NUMBER_FIELDS.filter((f) => typeof obj[f.key] === 'number' && (!f.flag || obj[f.flag]))
-  return (
-    <div className="stack">
-      {obj.SelectedSampler && obj.IsSamplerSelectionEnabled !== false && (
-        <div className="row gap">
-          <label className="grow">
-            Sampler
-            <select value={obj.SelectedSampler.Name} onChange={(e) => onChange('SelectedSampler', { Name: e.target.value })}>
-              {(models?.samplers ?? [obj.SelectedSampler.Name]).map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </label>
-          {obj.SelectedScheduler && obj.IsSchedulerSelectionEnabled !== false && (
-            <label className="grow">
-              Scheduler
-              <select
-                value={obj.SelectedScheduler.Name}
-                onChange={(e) => onChange('SelectedScheduler', { Name: e.target.value })}
-              >
-                {(models?.schedulers ?? [obj.SelectedScheduler.Name]).map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
-      {obj.SelectedUpscaler && (
-        <label>
-          Upscaler
-          <select
-            value={obj.SelectedUpscaler.Name}
-            onChange={(e) => onChange('SelectedUpscaler', { ...obj.SelectedUpscaler, Name: e.target.value })}
-          >
-            {(models?.upscalers ?? [obj.SelectedUpscaler.Name]).map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      <div className="field-grid">
-        {shown.map((f) => (
-          <label key={f.key}>
-            {f.label}
-            <input
-              type="number"
-              step={f.step}
-              min={f.min}
-              max={f.max}
-              value={Math.round(obj[f.key] * 1000) / 1000}
-              onChange={(e) => onChange(f.key, Number(e.target.value))}
-            />
-          </label>
-        ))}
       </div>
     </div>
   )
