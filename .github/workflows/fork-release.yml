@@ -73,12 +73,12 @@ jobs:
       - name: Changelog
         shell: bash
         run: |
-          prev=$(git tag --list 'fork-v*' --sort=-creatordate | head -1)
+          prev=$(git tag --list 'fork-v*' --sort=-creatordate | sed -n 1p)
           range=${prev:+$prev..}HEAD
           {
             echo "## v$APP_VERSION"
             echo
-            git log $range --no-merges --pretty='- %s' | head -60
+            git log $range --no-merges -n 60 --pretty='- %s'
           } > CHANGELOG.txt
           cp out/StabilityMatrix.Avalonia.exe StabilityMatrix.exe
 
