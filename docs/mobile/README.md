@@ -29,6 +29,21 @@ Without the QR code: open `http://<PC address>:7861` on the phone and paste the 
 
 For access outside the house, install Tailscale on the PC and the phone and use the PC's `100.x.y.z` Tailscale address. Don't expose the port directly to the internet.
 
+## Troubleshooting
+
+**The page loads forever on the phone, but `http://localhost:7861/api/ping` works on the PC.** The Windows firewall is blocking incoming connections. If the "Allow access" popup was closed on first launch, Windows created a *block* rule for Stability Matrix. Fix it like this:
+
+1. Open Windows Defender Firewall → Advanced settings → Inbound Rules and delete the StabilityMatrix rules with a red icon.
+2. In an admin PowerShell, run:
+   ```powershell
+   New-NetFirewallRule -DisplayName "Stability Matrix Remote" -Direction Inbound -Protocol TCP -LocalPort 7861 -Action Allow -Profile Private
+   ```
+3. Make sure the Wi-Fi network is set to *Private*, not *Public*. Third-party firewalls (GlassWire…) need the same exception.
+
+**Nothing happens with a Tailscale address (`100.x`).** Tailscale has to be running on the phone too.
+
+**Don't forget the port** (`:7861`) when typing the address by hand.
+
 ## How it works
 
 ```
