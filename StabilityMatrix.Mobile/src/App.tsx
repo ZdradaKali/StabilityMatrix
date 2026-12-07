@@ -50,7 +50,10 @@ export default function App() {
         <button className="icon-btn nav-toggle" aria-label="Menu" onClick={() => setDrawer(true)}>
           <Icon name="menu" />
         </button>
-        <h1 className="page-title ellipsis">{title}</h1>
+        <h1 className="page-title ellipsis grow">{title}</h1>
+        <button className="icon-btn nav-toggle" aria-label="Settings" onClick={() => setTab('settings')}>
+          <Icon name="settings" />
+        </button>
       </header>
 
       {drawer && <div className="drawer-scrim" onClick={() => setDrawer(false)} />}

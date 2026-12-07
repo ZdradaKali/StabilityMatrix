@@ -16,12 +16,11 @@ export default function InferenceRoot({ api, active }: { api: SmApi; active: boo
   return (
     <div className="stack">
       <div className="row">
-        <span className="grow" />
-        <div className="chips">
-          <button className={`chip ${mode === 'sm' ? 'active' : ''}`} onClick={() => pick('sm')}>
+        <div className="segmented grow">
+          <button className={mode === 'sm' ? 'active' : ''} onClick={() => pick('sm')}>
             Stability Matrix
           </button>
-          <button className={`chip ${mode === 'simple' ? 'active' : ''}`} onClick={() => pick('simple')}>
+          <button className={mode === 'simple' ? 'active' : ''} onClick={() => pick('simple')}>
             ComfyUI direct
           </button>
         </div>
