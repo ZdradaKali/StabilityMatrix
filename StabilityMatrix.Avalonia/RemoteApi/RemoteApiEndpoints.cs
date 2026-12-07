@@ -72,7 +72,9 @@ public static class RemoteApiEndpoints
             version = p.Version?.DisplayVersion,
             isRunning = vm is not null,
             webUiUrl = vm?.WebUiUrl is { Length: > 0 } url ? url : null,
-            isComfy = p.PackageName?.Contains("comfy", StringComparison.OrdinalIgnoreCase) == true,
+            // Same rule as the "Welcome to Inference" dialog of the desktop app
+            isComfy = p.PackageName is "ComfyUI" or "ComfyUI-Zluda",
+            fullPath = p.FullPath,
         };
     }
 

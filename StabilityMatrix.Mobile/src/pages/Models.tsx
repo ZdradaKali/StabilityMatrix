@@ -47,7 +47,7 @@ export default function Models({ api }: { api: SmApi }) {
   return (
     <div className="stack">
       <div className="row">
-        <h2 className="grow">Modèles</h2>
+        <span className="grow" />
         <button className="ghost small" onClick={() => api.refreshModels().then(() => setTimeout(load, 1500))}>
           ↻
         </button>

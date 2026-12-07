@@ -16,7 +16,7 @@ export default function InferenceRoot({ api, active }: { api: SmApi; active: boo
   return (
     <div className="stack">
       <div className="row">
-        <h2 className="grow">Inference</h2>
+        <span className="grow" />
         <div className="chips">
           <button className={`chip ${mode === 'sm' ? 'active' : ''}`} onClick={() => pick('sm')}>
             Stability Matrix

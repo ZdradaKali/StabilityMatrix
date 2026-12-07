@@ -55,6 +55,12 @@ public static class InferenceEndpoints
                         {
                             connected = Client().IsConnected,
                             connecting = Client().IsConnecting,
+                            // A ComfyUI package is running but SM isn't connected yet: it's starting
+                            comfyRunning = services
+                                .GetRequiredService<RunningPackageService>()
+                                .RunningPackages.Values.Any(vm =>
+                                    vm.RunningPackage.BasePackage is Core.Models.Packages.ComfyUI
+                                ),
                             tabs,
                         }
                     )
@@ -116,6 +122,24 @@ public static class InferenceEndpoints
             if (!RemoteApiEndpoints.IsUnder(full, settings.LibraryDir.FullPath) || !File.Exists(full))
                 return Results.NotFound();
             return Results.File(full, RemoteApiEndpoints.GetContentType(full));
+        });
+
+        group.MapGet("/tabs/{index:int}/preview", async (int index) =>
+        {
+            return await RemoteApiServer.OnUiThread(() =>
+            {
+                if (
+                    GetTab(index)
+                    is not InferenceGenerationViewModelBase
+                    {
+                        ImageGalleryCardViewModel.PreviewImage: { } preview
+                    }
+                )
+                    return Task.FromResult(Results.NotFound());
+                var stream = new MemoryStream();
+                preview.Save(stream);
+                return Task.FromResult(Results.Bytes(stream.ToArray(), "image/png"));
+            });
         });
 
         group.MapPost("/connect", async () =>
@@ -603,8 +627,14 @@ public static class InferenceEndpoints
                     value = gen.OutputProgress.Value,
                     maximum = gen.OutputProgress.Maximum,
                     text = gen.OutputProgress.Text,
+                    isIndeterminate = gen.OutputProgress.IsIndeterminate,
                 },
             outputs,
+            // Live preview sent by ComfyUI while sampling (GET /tabs/{i}/preview)
+            previewId = gen
+                is { ImageGalleryCardViewModel: { IsPreviewOverlayEnabled: true, PreviewImage: { } img } }
+                ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(img)
+                : (int?)null,
         };
     }
 }

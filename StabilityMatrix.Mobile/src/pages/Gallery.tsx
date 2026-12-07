@@ -74,7 +74,7 @@ export default function Gallery({ api, onReuse }: { api: SmApi; onReuse: () => v
   return (
     <div className="stack">
       <div className="row">
-        <h2 className="grow">Galerie</h2>
+        <span className="grow" />
         <span className="muted small">{total} fichiers</span>
       </div>
       <div className="chips">

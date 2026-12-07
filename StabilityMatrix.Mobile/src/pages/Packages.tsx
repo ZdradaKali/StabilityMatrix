@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Icon from '../Icon'
 import type { Package, SmApi } from '../api'
 import { usePoll } from '../hooks'
 
@@ -36,7 +37,7 @@ export default function Packages({ api }: { api: SmApi }) {
 
   return (
     <div className="stack">
-      <h2>Packages</h2>
+
       {error && <div className="error">{error}</div>}
       {packages.length === 0 && <div className="muted">Aucun package installé.</div>}
       {packages.map((p) => (
@@ -51,7 +52,12 @@ export default function Packages({ api }: { api: SmApi }) {
             <span className={`dot ${p.isRunning ? (p.webUiUrl ? 'on' : 'starting') : ''}`} />
           </div>
           <div className="row gap">
-            <button className={p.isRunning ? 'danger' : 'primary'} disabled={busy === p.id} onClick={() => toggle(p)}>
+            <button
+              className={`grow launch ${p.isRunning ? 'danger' : 'primary'}`}
+              disabled={busy === p.id}
+              onClick={() => toggle(p)}
+            >
+              <Icon name={p.isRunning ? 'stop' : 'rocket'} size={16} />
               {busy === p.id ? '…' : p.isRunning ? 'Arrêter' : 'Lancer'}
             </button>
             {p.isRunning && (

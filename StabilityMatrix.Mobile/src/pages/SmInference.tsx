@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SmApi } from '../api'
 import ModelPicker from '../ModelPicker'
+import Icon from '../Icon'
+import type { Package } from '../api'
 import { isImageCard } from './ImageInput'
 import ImageInput from './ImageInput'
 import { CardFields, GenericCard, LORA_STACK, LoraSection, StackSection, type Json, type Models, type StackInfo } from './ModuleCards'
@@ -15,7 +17,8 @@ interface Tab {
   selected: boolean
   state: Json
   isGenerating: boolean
-  progress: { value: number; maximum: number; text: string | null } | null
+  progress: { value: number; maximum: number; text: string | null; isIndeterminate?: boolean } | null
+  previewId?: number | null
   outputs: string[] | null
 }
 
@@ -30,6 +33,8 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
   const [stacks, setStacks] = useState<StackInfo[]>([])
   const [viewer, setViewer] = useState<number | null>(null)
   const [synced, setSynced] = useState(false)
+  const [comfyRunning, setComfyRunning] = useState(false)
+  const [welcome, setWelcome] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const dirty = useRef(false)
@@ -43,8 +48,9 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
   const refresh = useCallback(
     async (takeState = false) => {
       try {
-        const r = await api.get<{ connected: boolean; tabs: Tab[] }>('/api/inference')
+        const r = await api.get<{ connected: boolean; comfyRunning?: boolean; tabs: Tab[] }>('/api/inference')
         setConnected(r.connected)
+        setComfyRunning(!!r.comfyRunning)
         // Only re-render when something changed (this runs every couple of seconds)
         const tabsJson = JSON.stringify(r.tabs)
         if (tabsJson !== lastTabsJson.current) {
@@ -214,13 +220,35 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
 
   return (
     <div className="stack">
-      {!connected && (
-        <div className="card row">
-          <span className="grow small">SM n'est pas connecté à ComfyUI.</span>
-          <button className="primary small" disabled={busy} onClick={connect}>
-            Connecter
-          </button>
-        </div>
+      {!connected &&
+        (comfyRunning ? (
+          <div className="card stack-tight">
+            <span className="small">Waiting for ComfyUI to start...</span>
+            <progress />
+          </div>
+        ) : (
+          <div className="card row">
+            <Icon name="info" size={18} />
+            <span className="grow small">ComfyUI n'est pas lancé.</span>
+            <button className="primary small" onClick={() => setWelcome(true)}>
+              Lancer…
+            </button>
+          </div>
+        ))}
+      {welcome && (
+        <WelcomeDialog
+          api={api}
+          onClose={() => setWelcome(false)}
+          onLaunched={() => {
+            setWelcome(false)
+            setComfyRunning(true)
+            refresh()
+          }}
+          onConnect={async () => {
+            setWelcome(false)
+            await connect()
+          }}
+        />
       )}
 
       <div className="chips">
@@ -239,7 +267,17 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       </div>
 
       {/* Result */}
-      {(tab?.outputs?.length ?? 0) > 0 && (
+      {tab?.isGenerating && (
+        <div className="card output-live">
+          <div className="output-status">{tab.progress?.text || 'Génération…'}</div>
+          {tab.previewId != null ? (
+            <img src={api.url(`/api/inference/tabs/${tab.index}/preview`, { v: tab.previewId })} alt="" />
+          ) : (
+            <div className="output-empty" />
+          )}
+        </div>
+      )}
+      {!tab?.isGenerating && (tab?.outputs?.length ?? 0) > 0 && (
         <div className="card result">
           <div className={`result-grid ${tab.outputs!.length === 1 ? 'single' : ''}`}>
             {tab.outputs!.slice(0, 8).map((o, i) =>
@@ -419,7 +457,12 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
             <progress max={tab.progress?.maximum || 1} value={tab.progress?.value ?? 0} />
           </div>
         ) : (
-          <button className="primary big" disabled={!connected} onClick={generate}>
+          <button
+            className="primary big launch"
+            disabled={!connected && comfyRunning}
+            onClick={() => (connected ? generate() : setWelcome(true))}
+          >
+            <Icon name="sparkle" size={18} />
             Générer
           </button>
         )}
@@ -439,6 +482,90 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
 }
 
 const isVideo = (o: string) => /\.(mp4|webm|gif)$/i.test(o) || (/\.webp$/i.test(o) && /video|anim/i.test(o))
+
+/** Same as SM's "Welcome to Inference" dialog: ComfyUI must run, offer to launch it. */
+function WelcomeDialog({
+  api,
+  onClose,
+  onLaunched,
+  onConnect,
+}: {
+  api: SmApi
+  onClose: () => void
+  onLaunched: () => void
+  onConnect: () => void
+}) {
+  const [packages, setPackages] = useState<(Package & { isComfy?: boolean; fullPath?: string })[] | null>(null)
+  const [selected, setSelected] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    api.packages().then((all) => {
+      const comfy = (all as (Package & { isComfy?: boolean })[]).filter((p) => p.isComfy)
+      setPackages(comfy)
+      setSelected(comfy[0]?.id ?? '')
+    }, (e) => setError(String(e)))
+  }, [api])
+
+  async function launch() {
+    setBusy(true)
+    try {
+      await api.startPackage(selected)
+      onLaunched()
+    } catch (e) {
+      setError(String(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="dialog-scrim" onClick={onClose}>
+      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="dialog-body stack">
+          <div className="stack-tight">
+            <div className="dialog-title">Welcome to Inference</div>
+            <div className="small">ComfyUI must be running to use Inference</div>
+          </div>
+          {packages === null ? (
+            <div className="muted small">Chargement…</div>
+          ) : packages.length === 0 ? (
+            <div className="info-row">
+              <Icon name="info" size={18} />
+              <span>Aucun package ComfyUI installé. Installe-le depuis Stability Matrix sur le PC.</span>
+            </div>
+          ) : (
+            <>
+              <div className="info-row">
+                <Icon name="info" size={18} />
+                <span>Would you like to launch ComfyUI now?</span>
+              </div>
+              <select className="package-select" value={selected} onChange={(e) => setSelected(e.target.value)}>
+                {packages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name ?? p.packageName}
+                    {p.fullPath ? ` — ${p.fullPath}` : ''}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {error && <div className="error small">{error}</div>}
+        </div>
+        <div className="dialog-footer">
+          <button className="primary grow" disabled={busy || !selected} onClick={launch}>
+            {busy ? '…' : 'Lancer'}
+          </button>
+          <button className="grow" onClick={onClose}>
+            Fermer
+          </button>
+        </div>
+        <button className="ghost small dialog-link" onClick={onConnect}>
+          ComfyUI tourne déjà ? Se connecter
+        </button>
+      </div>
+    </div>
+  )
+}
 
 /** Full screen view of the results, swipe or arrows to go through them. */
 function Viewer({
