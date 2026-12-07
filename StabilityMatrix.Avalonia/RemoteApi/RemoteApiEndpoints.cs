@@ -371,6 +371,39 @@ public static class RemoteApiEndpoints
             return Results.File(full, GetContentType(full), enableRangeProcessing: true);
         });
 
+        // Small cached JPEG previews for the grid: generated images are often several MB each
+        api.MapGet("/gallery/thumb", async (string path, int? size) =>
+        {
+            var full = ResolveUnder(settings.ImagesDirectory.FullPath, path);
+            if (full is null || !File.Exists(full))
+                return Results.NotFound();
+            var px = Math.Clamp(size ?? 384, 64, 1024);
+            var info = new FileInfo(full);
+            var key = Convert.ToHexString(
+                System.Security.Cryptography.SHA1.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(
+                        $"{full}|{info.LastWriteTimeUtc.Ticks}|{info.Length}|{px}"
+                    )
+                )
+            );
+            var cacheDir = Path.Combine(settings.LibraryDir.FullPath, "Mobile", "Thumbs");
+            var cached = Path.Combine(cacheDir, key + ".jpg");
+            if (!File.Exists(cached))
+            {
+                await ThumbLimiter.WaitAsync();
+                try
+                {
+                    if (!File.Exists(cached) && !MakeThumb(full, cached, px))
+                        return Results.File(full, GetContentType(full));
+                }
+                finally
+                {
+                    ThumbLimiter.Release();
+                }
+            }
+            return Results.File(cached, "image/jpeg", lastModified: info.LastWriteTimeUtc);
+        });
+
         api.MapDelete("/gallery/file", (string path) =>
         {
             var full = ResolveUnder(settings.ImagesDirectory.FullPath, path);
@@ -382,6 +415,39 @@ public static class RemoteApiEndpoints
     }
 
     // ---------------- Helpers ----------------
+
+    private static readonly SemaphoreSlim ThumbLimiter = new(Math.Max(2, Environment.ProcessorCount / 2));
+
+    private static bool MakeThumb(string source, string target, int px)
+    {
+        try
+        {
+            using var bitmap = SkiaSharp.SKBitmap.Decode(source);
+            if (bitmap is null)
+                return false;
+            var scale = Math.Min(1f, (float)px / Math.Min(bitmap.Width, bitmap.Height));
+            var w = Math.Max(1, (int)(bitmap.Width * scale));
+            var h = Math.Max(1, (int)(bitmap.Height * scale));
+            using var resized = bitmap.Resize(
+                new SkiaSharp.SKImageInfo(w, h),
+                SkiaSharp.SKFilterQuality.Medium
+            );
+            if (resized is null)
+                return false;
+            using var image = SkiaSharp.SKImage.FromBitmap(resized);
+            using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 82);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var tmp = target + ".tmp";
+            using (var fs = File.Create(tmp))
+                data.SaveTo(fs);
+            File.Move(tmp, target, true);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     internal static string GetContentType(string path) =>
         ContentTypes.TryGetContentType(path, out var type) ? type : "application/octet-stream";

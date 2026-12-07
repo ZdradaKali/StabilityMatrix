@@ -517,3 +517,9 @@ progress { height: 6px; border-radius: 999px; overflow: hidden; }
 .chip svg { margin-right: 4px; vertical-align: -2px; }
 button { gap: 6px; }
 a:has(> svg) { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Gallery: thumbnails fade in over a shimmer instead of popping */
+.thumb { background: linear-gradient(110deg, var(--card) 30%, #2f2f37 50%, var(--card) 70%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; contain: content; }
+.thumb img { opacity: 0; transition: opacity .25s; }
+.thumb img.loaded { opacity: 1; }
+@keyframes shimmer { to { background-position: -150% 0; } }

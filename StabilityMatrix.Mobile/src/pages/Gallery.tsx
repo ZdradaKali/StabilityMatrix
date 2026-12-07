@@ -97,7 +97,13 @@ export default function Gallery({ api, onReuse }: { api: SmApi; onReuse: () => v
             {it.isVideo ? (
               <video src={api.url('/api/gallery/file', { path: it.path }) + '#t=0.1'} preload="metadata" muted />
             ) : (
-              <img loading="lazy" src={api.url('/api/gallery/file', { path: it.path })} alt="" />
+              <img
+                loading="lazy"
+                decoding="async"
+                src={api.url('/api/gallery/thumb', { path: it.path, size: 384, v: it.modified })}
+                alt=""
+                onLoad={(e) => e.currentTarget.classList.add('loaded')}
+              />
             )}
             {it.isVideo && <span className="play">▶</span>}
           </button>
