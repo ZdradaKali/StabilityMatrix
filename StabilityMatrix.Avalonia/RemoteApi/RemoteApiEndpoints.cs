@@ -57,6 +57,7 @@ public static class RemoteApiEndpoints
         MapModels(api, settings, modelIndex, services);
         MapGallery(api, settings);
         InferenceEndpoints.Map(api, services);
+        ModelBrowserEndpoints.Map(api, services);
     }
 
     // ---------------- Packages ----------------
