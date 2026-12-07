@@ -28,7 +28,10 @@ public class UpdateHelper : IUpdateHelper
     /// <summary>
     /// Default url to the update manifest, used when no debug override is set.
     /// </summary>
-    public const string DefaultUpdateManifestUrl = "https://cdn.lykos.ai/update-v3.json";
+    // Mobile companion fork: the manifest is a release asset of the fork, so the in-app updater
+    // installs the fork's builds instead of replacing it with the official release.
+    public const string DefaultUpdateManifestUrl =
+        "https://github.com/ZdradaKali/StabilityMatrix/releases/latest/download/update-v3.json";
 
     private string UpdateManifestUrl => debugOptions.UpdateManifestUrl ?? DefaultUpdateManifestUrl;
 
