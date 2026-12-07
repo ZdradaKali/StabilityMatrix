@@ -28,9 +28,14 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
   const [state, setState] = useState<Json | null>(null)
   const [models, setModels] = useState<Models | null>(null)
   const [stacks, setStacks] = useState<StackInfo[]>([])
+  const [viewer, setViewer] = useState<number | null>(null)
+  const [synced, setSynced] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const dirty = useRef(false)
+  const lastEdit = useRef(0)
+  const lastTabsJson = useRef('')
+  const lastStateJson = useRef('')
   const saveTimer = useRef<number | undefined>(undefined)
 
   const tab = tabs.find((t) => t.index === tabIndex) ?? tabs[0]
@@ -40,9 +45,26 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       try {
         const r = await api.get<{ connected: boolean; tabs: Tab[] }>('/api/inference')
         setConnected(r.connected)
-        setTabs(r.tabs)
+        // Only re-render when something changed (this runs every couple of seconds)
+        const tabsJson = JSON.stringify(r.tabs)
+        if (tabsJson !== lastTabsJson.current) {
+          lastTabsJson.current = tabsJson
+          setTabs(r.tabs)
+        }
         const t = r.tabs.find((x) => x.index === tabIndex) ?? r.tabs[0]
-        if (t && (takeState || !dirty.current)) setState(t.state)
+        // Take the PC's state unless the user is editing on the phone right now
+        const editing = dirty.current || Date.now() - lastEdit.current < 2500
+        if (t && (takeState || !editing)) {
+          const json = JSON.stringify(t.state)
+          if (takeState || json !== lastStateJson.current) {
+            if (!takeState && lastStateJson.current) {
+              setSynced(true)
+              window.setTimeout(() => setSynced(false), 2000)
+            }
+            lastStateJson.current = json
+            setState(t.state)
+          }
+        }
         // SM opens its saved projects in the background the first time: ask again shortly
         if (r.tabs.length === 0) window.setTimeout(() => refresh(true), 1000)
       } catch (e) {
@@ -71,10 +93,13 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
     return () => window.removeEventListener('sm-inference-reload', onReload)
   }, [refresh])
 
-  // Poll while generating
+  // Follow the PC: fast while generating, every 2 s otherwise (settings loaded from an image in
+  // SM, a model picked on the desktop...). Paused while the page is hidden.
   useEffect(() => {
-    if (!active || !tab?.isGenerating) return
-    const t = window.setInterval(() => refresh(), 1000)
+    if (!active) return
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refresh()
+    }, tab?.isGenerating ? 1000 : 2000)
     return () => window.clearInterval(t)
   }, [active, tab?.isGenerating, refresh])
 
@@ -84,7 +109,10 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
     window.clearTimeout(saveTimer.current)
     dirty.current = false
     const r = await api.request<{ state: Json }>('PUT', `/api/inference/tabs/${tab.index}/state`, next)
-    if (!dirty.current) setState(r.state)
+    if (!dirty.current) {
+      lastStateJson.current = JSON.stringify(r.state)
+      setState(r.state)
+    }
   }
 
   /** Edit the state in place, then send it to SM after a short pause. */
@@ -93,6 +121,7 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       const next = structuredCloneSafe(old)
       mutate(next)
       dirty.current = true
+      lastEdit.current = Date.now()
       window.clearTimeout(saveTimer.current)
       saveTimer.current = window.setTimeout(() => save(next).catch((e) => setError(String(e))), 600)
       return next
@@ -210,34 +239,22 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       </div>
 
       {/* Result */}
-      {(tab?.isGenerating || (tab?.outputs?.length ?? 0) > 0) && (
+      {(tab?.outputs?.length ?? 0) > 0 && (
         <div className="card result">
-          {tab.outputs && tab.outputs.length > 0 && (
-            <div className="result-grid">
-              {tab.outputs.slice(0, 8).map((o) =>
-                /\.(mp4|webm|webp)$/i.test(o) && /video|anim/i.test(o) ? (
-                  <video key={o} src={api.url('/api/gallery/file', { path: o })} controls loop muted playsInline />
-                ) : (
-                  <a key={o} href={api.url('/api/gallery/file', { path: o })} target="_blank" rel="noreferrer">
-                    <img src={api.url('/api/gallery/file', { path: o })} alt="" />
-                  </a>
-                ),
-              )}
-            </div>
-          )}
-          {tab.isGenerating && (
-            <div className="stack">
-              <progress max={tab.progress?.maximum || 1} value={tab.progress?.value ?? 0} />
-              <div className="row small muted">
-                <span className="grow">{tab.progress?.text ?? 'Génération…'}</span>
-                <button className="danger small" onClick={() => api.post(`/api/inference/tabs/${tab.index}/cancel`)}>
-                  Stop
+          <div className={`result-grid ${tab.outputs!.length === 1 ? 'single' : ''}`}>
+            {tab.outputs!.slice(0, 8).map((o, i) =>
+              isVideo(o) ? (
+                <video key={o} src={api.url('/api/gallery/file', { path: o })} controls loop muted playsInline />
+              ) : (
+                <button key={o} className="result-thumb" onClick={() => setViewer(i)}>
+                  <img src={api.url('/api/gallery/file', { path: o })} alt="" />
                 </button>
-              </div>
-            </div>
-          )}
+              ),
+            )}
+          </div>
         </div>
       )}
+      {synced && <div className="toast">Réglages mis à jour depuis le PC</div>}
       {error && (
         <div className="error" onClick={() => setError(null)}>
           {error}
@@ -301,8 +318,20 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       {stackAt('Prompt.ModulesCardState') && <StackSection stack={stackAt('Prompt.ModulesCardState')!} {...stackProps} />}
 
       {sampler && (
-        <details className="card" open>
-          <summary>Sampler</summary>
+        <details className="card">
+          <summary>
+            Sampler{' '}
+            <span className="muted small recap">
+              {[
+                sampler.SelectedSampler?.Name,
+                `${sampler.Steps} steps`,
+                sampler.IsCfgScaleEnabled ? `CFG ${sampler.CfgScale}` : null,
+                sampler.IsDimensionsEnabled ? `${sampler.Width}×${sampler.Height}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </summary>
           <CardFields
             obj={sampler}
             models={models}
@@ -340,7 +369,11 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       {(state.BatchSize || state.Seed) && (
         <details className="card">
           <summary>
-            Lot et seed {state.BatchSize ? `· ×${state.BatchSize.BatchSize}` : ''}
+            Lot et seed{' '}
+            <span className="muted small recap">
+              {state.BatchSize ? `${state.BatchSize.BatchSize} × ${state.BatchSize.BatchCount}` : ''}
+              {state.Seed ? ` · ${state.Seed.IsRandomizeEnabled ? 'seed aléatoire' : `seed ${state.Seed.Seed}`}` : ''}
+            </span>
           </summary>
           <div className="stack">
             {state.BatchSize && (
@@ -372,8 +405,91 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       )}
 
       <div className="generate-bar">
-        <button className="primary big" disabled={!connected || tab?.isGenerating} onClick={generate}>
-          {tab?.isGenerating ? 'Génération…' : 'Générer'}
+        {tab?.isGenerating ? (
+          <div className="generating">
+            <div className="row gap">
+              <span className="grow small ellipsis">
+                {tab.progress?.text ?? 'Génération…'}
+                {tab.progress && tab.progress.maximum > 0 && ` · ${Math.round((100 * tab.progress.value) / tab.progress.maximum)} %`}
+              </span>
+              <button className="danger small" onClick={() => api.post(`/api/inference/tabs/${tab.index}/cancel`)}>
+                Stop
+              </button>
+            </div>
+            <progress max={tab.progress?.maximum || 1} value={tab.progress?.value ?? 0} />
+          </div>
+        ) : (
+          <button className="primary big" disabled={!connected} onClick={generate}>
+            Générer
+          </button>
+        )}
+      </div>
+
+      {viewer !== null && tab?.outputs?.[viewer] && (
+        <Viewer
+          api={api}
+          items={tab.outputs.filter((o) => !isVideo(o))}
+          index={viewer}
+          onIndex={setViewer}
+          onClose={() => setViewer(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+const isVideo = (o: string) => /\.(mp4|webm|gif)$/i.test(o) || (/\.webp$/i.test(o) && /video|anim/i.test(o))
+
+/** Full screen view of the results, swipe or arrows to go through them. */
+function Viewer({
+  api,
+  items,
+  index,
+  onIndex,
+  onClose,
+}: {
+  api: SmApi
+  items: string[]
+  index: number
+  onIndex: (i: number) => void
+  onClose: () => void
+}) {
+  const startX = useRef<number | null>(null)
+  const path = items[Math.min(index, items.length - 1)]
+  const go = (d: number) => onIndex((index + d + items.length) % items.length)
+  return (
+    <div
+      className="viewer"
+      onTouchStart={(e) => (startX.current = e.touches[0].clientX)}
+      onTouchEnd={(e) => {
+        if (startX.current === null) return
+        const dx = e.changedTouches[0].clientX - startX.current
+        startX.current = null
+        if (Math.abs(dx) > 50 && items.length > 1) go(dx < 0 ? 1 : -1)
+      }}
+    >
+      <div className="viewer-media" onClick={onClose}>
+        <img src={api.url('/api/gallery/file', { path })} alt="" />
+      </div>
+      <div className="viewer-bar">
+        {items.length > 1 && (
+          <button className="ghost" onClick={() => go(-1)}>
+            ‹
+          </button>
+        )}
+        <span className="grow muted small center">
+          {items.length > 1 ? `${index + 1} / ${items.length}` : ''}
+        </span>
+        <a className="button ghost" href={api.url('/api/gallery/file', { path })} download={path.split('/').pop()}>
+          Télécharger
+        </a>
+        {items.length > 1 && (
+          <button className="ghost" onClick={() => go(1)}>
+            ›
+          </button>
+        )}
+        <button className="ghost" onClick={onClose}>
+          ✕
         </button>
       </div>
     </div>

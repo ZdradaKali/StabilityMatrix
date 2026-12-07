@@ -159,3 +159,15 @@ select.add-btn { text-align-last: center; }
   background: repeating-conic-gradient(#262631 0% 25%, #1c1c25 0% 50%) 0 0 / 24px 24px; touch-action: none; }
 .region-canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .color-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+
+/* Polish */
+textarea { field-sizing: content; min-height: 3.2em; max-height: 40dvh; }
+.recap { display: block; font-weight: 400; margin-top: 2px; }
+.result-thumb { padding: 0; border: 0; background: none; border-radius: 10px; overflow: hidden; }
+.result-grid.single { grid-template-columns: 1fr; }
+.generating { background: var(--card); border: 1px solid var(--accent); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 24px #0008; }
+.generating progress { width: 100%; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 64px); white-space: nowrap; z-index: 30;
+  background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 8px 16px; font-size: .85rem; box-shadow: 0 6px 24px #0008; animation: fade 2s ease forwards; }
+@keyframes fade { 0%, 75% { opacity: 1 } 100% { opacity: 0 } }
+.center { text-align: center; }
