@@ -1,0 +1,338 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.DependencyInjection;
+using StabilityMatrix.Avalonia.Models;
+using StabilityMatrix.Avalonia.Services;
+using StabilityMatrix.Core.Api;
+using StabilityMatrix.Core.Extensions;
+using StabilityMatrix.Core.Helper;
+using StabilityMatrix.Core.Models;
+using StabilityMatrix.Core.Models.Database;
+using StabilityMatrix.Core.Models.FileInterfaces;
+using StabilityMatrix.Core.Services;
+
+namespace StabilityMatrix.Avalonia.RemoteApi;
+
+/// <summary>
+/// REST endpoints of the remote companion API. All routes under /api require the access token.
+/// </summary>
+public static class RemoteApiEndpoints
+{
+    private static readonly HashSet<string> ImageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+
+    private static readonly HashSet<string> VideoExtensions = [".mp4", ".webm", ".mov", ".mkv"];
+
+    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+
+    public static void Map(WebApplication web, IServiceProvider services)
+    {
+        var settings = services.GetRequiredService<ISettingsManager>();
+        var running = services.GetRequiredService<RunningPackageService>();
+        var modelIndex = services.GetRequiredService<IModelIndexService>();
+
+        var api = web.MapGroup("/api");
+
+        api.MapGet("/ping", () => Results.Ok(new { app = "StabilityMatrix", api = 1 }));
+
+        api.MapGet("/status", () =>
+            Results.Ok(
+                new
+                {
+                    version = Compat.AppVersion.ToString(),
+                    libraryDir = settings.LibraryDir.FullPath,
+                    runningPackages = running.RunningPackages.Keys.ToArray(),
+                }
+            )
+        );
+
+        MapPackages(api, settings, running);
+        MapModels(api, settings, modelIndex, services);
+        MapGallery(api, settings);
+    }
+
+    // ---------------- Packages ----------------
+
+    private static object ToDto(InstalledPackage p, RunningPackageService running)
+    {
+        var vm = running.GetRunningPackageViewModel(p.Id);
+        return new
+        {
+            id = p.Id,
+            name = p.DisplayName,
+            packageName = p.PackageName,
+            version = p.Version?.DisplayVersion,
+            isRunning = vm is not null,
+            webUiUrl = vm?.WebUiUrl is { Length: > 0 } url ? url : null,
+            isComfy = p.PackageName?.Contains("comfy", StringComparison.OrdinalIgnoreCase) == true,
+        };
+    }
+
+    private static void MapPackages(
+        RouteGroupBuilder api,
+        ISettingsManager settings,
+        RunningPackageService running
+    )
+    {
+        api.MapGet("/packages", () =>
+            Results.Ok(settings.Settings.InstalledPackages.Select(p => ToDto(p, running)))
+        );
+
+        api.MapPost("/packages/{id:guid}/start", async (Guid id) =>
+        {
+            var pkg = settings.Settings.InstalledPackages.FirstOrDefault(p => p.Id == id);
+            if (pkg is null)
+                return Results.NotFound();
+
+            var result = await RemoteApiServer.OnUiThread(() => running.StartPackage(pkg));
+            if (result is null && running.GetRunningPackageViewModel(id) is null)
+                return Results.Problem("Package did not start (see Stability Matrix on the PC)");
+
+            return Results.Ok(ToDto(pkg, running));
+        });
+
+        api.MapPost("/packages/{id:guid}/stop", async (Guid id) =>
+        {
+            var pkg = settings.Settings.InstalledPackages.FirstOrDefault(p => p.Id == id);
+            if (pkg is null)
+                return Results.NotFound();
+
+            await RemoteApiServer.OnUiThread(() => running.StopPackage(id));
+            return Results.Ok(ToDto(pkg, running));
+        });
+
+        api.MapGet("/packages/{id:guid}/console", async (Guid id, int? lines) =>
+        {
+            var vm = running.GetRunningPackageViewModel(id);
+            if (vm is null)
+                return Results.NotFound();
+
+            var text = await RemoteApiServer.OnUiThread(() => Task.FromResult(vm.Console.Document.Text));
+            var all = text.Split('\n');
+            var take = Math.Clamp(lines ?? 200, 1, 5000);
+            return Results.Ok(new { lines = all.Skip(Math.Max(0, all.Length - take)).ToArray() });
+        });
+    }
+
+    // ---------------- Models ----------------
+
+    private static object ToDto(LocalModelFile m) =>
+        new
+        {
+            type = m.SharedFolderType.ToString(),
+            relativePath = m.RelativePath,
+            fileName = m.FileName,
+            name = m.DisplayModelName,
+            version = m.DisplayModelVersion,
+            baseModel = m.ConnectedModelInfo?.BaseModel,
+            trainedWords = m.ConnectedModelInfo?.TrainedWords,
+            civitModelId = m.ConnectedModelInfo?.ModelId,
+            hasPreview = m.PreviewImageRelativePath is not null,
+            hasUpdate = m.HasUpdate,
+            categories = m.Categories,
+        };
+
+    private static void MapModels(
+        RouteGroupBuilder api,
+        ISettingsManager settings,
+        IModelIndexService modelIndex,
+        IServiceProvider services
+    )
+    {
+        api.MapGet("/models/types", () =>
+            Results.Ok(
+                modelIndex
+                    .ModelIndex.Where(kv => kv.Value.Count > 0)
+                    .Select(kv => new { type = kv.Key.ToString(), count = kv.Value.Count })
+            )
+        );
+
+        api.MapGet("/models", (string? type, string? search) =>
+        {
+            IEnumerable<LocalModelFile> files = modelIndex.ModelIndex.SelectMany(kv => kv.Value);
+            if (!string.IsNullOrEmpty(type))
+            {
+                if (!Enum.TryParse<SharedFolderType>(type, true, out var t))
+                    return Results.BadRequest("Unknown type");
+                files = modelIndex.FindByModelType(t);
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                files = files.Where(f =>
+                    f.RelativePath.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || f.DisplayModelName.Contains(search, StringComparison.OrdinalIgnoreCase)
+                );
+            }
+
+            return Results.Ok(files.OrderBy(f => f.RelativePath).Select(ToDto));
+        });
+
+        api.MapGet("/models/preview", (string path) =>
+        {
+            var model = FindModel(modelIndex, path);
+            var full = model?.GetPreviewImageFullPath(settings.ModelsDirectory);
+            if (full is null || !File.Exists(full))
+                return Results.NotFound();
+            return Results.File(full, GetContentType(full), enableRangeProcessing: true);
+        });
+
+        api.MapDelete("/models", async (string path) =>
+        {
+            var model = FindModel(modelIndex, path);
+            if (model is null)
+                return Results.NotFound();
+
+            foreach (var file in model.GetDeleteFullPaths(settings.ModelsDirectory))
+            {
+                if (IsUnder(file, settings.ModelsDirectory) && File.Exists(file))
+                    File.Delete(file);
+            }
+
+            await modelIndex.RemoveModelAsync(model);
+            return Results.NoContent();
+        });
+
+        api.MapPost("/models/refresh", () =>
+        {
+            modelIndex.BackgroundRefreshIndex();
+            return Results.Accepted();
+        });
+
+        api.MapPost("/models/download/civitai", async (CivitDownloadRequest req) =>
+        {
+            var civitApi = services.GetRequiredService<ICivitApi>();
+            var importService = services.GetRequiredService<IModelImportService>();
+
+            var model = await civitApi.GetModelById(req.ModelId);
+            var version = req.VersionId is { } vid
+                ? model.ModelVersions?.FirstOrDefault(v => v.Id == vid)
+                : model.ModelVersions?.FirstOrDefault();
+            if (version is null)
+                return Results.NotFound("Version not found");
+
+            var folderType = model.Type.ConvertTo<SharedFolderType>();
+            var folder = new DirectoryPath(settings.ModelsDirectory, folderType.GetStringValue());
+            if (!string.IsNullOrWhiteSpace(req.SubFolder))
+            {
+                var sub = folder.JoinDir(req.SubFolder);
+                if (!IsUnder(sub.FullPath, folder.FullPath))
+                    return Results.BadRequest("Invalid sub folder");
+                folder = sub;
+            }
+
+            var started = await RemoteApiServer.OnUiThread(() =>
+                importService.DoImport(
+                    model,
+                    folder,
+                    version,
+                    duplicateHandling: DuplicateDownloadHandling.Skip
+                )
+            );
+
+            return Results.Ok(new { started, folder = folder.FullPath });
+        });
+
+        api.MapGet("/downloads", () =>
+        {
+            var downloads = services.GetRequiredService<ITrackedDownloadService>().Downloads;
+            return Results.Ok(
+                downloads.Select(d => new
+                {
+                    id = d.Id,
+                    fileName = d.FileName,
+                    state = d.ProgressState.ToString(),
+                    downloadedBytes = d.DownloadedBytes,
+                    totalBytes = d.TotalBytes,
+                })
+            );
+        });
+    }
+
+    public record CivitDownloadRequest(int ModelId, int? VersionId, string? SubFolder);
+
+    private static LocalModelFile? FindModel(IModelIndexService modelIndex, string relativePath) =>
+        modelIndex
+            .ModelIndex.SelectMany(kv => kv.Value)
+            .FirstOrDefault(m => string.Equals(m.RelativePath, relativePath, StringComparison.Ordinal));
+
+    // ---------------- Gallery ----------------
+
+    private static void MapGallery(RouteGroupBuilder api, ISettingsManager settings)
+    {
+        api.MapGet("/gallery", (int? offset, int? limit, string? kind) =>
+        {
+            var root = settings.ImagesDirectory.FullPath;
+            if (!Directory.Exists(root))
+                return Results.Ok(new { total = 0, items = Array.Empty<object>() });
+
+            var files = new DirectoryInfo(root)
+                .EnumerateFiles(
+                    "*",
+                    new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }
+                )
+                .Where(f =>
+                {
+                    var ext = f.Extension.ToLowerInvariant();
+                    return kind switch
+                    {
+                        "image" => ImageExtensions.Contains(ext),
+                        "video" => VideoExtensions.Contains(ext),
+                        _ => ImageExtensions.Contains(ext) || VideoExtensions.Contains(ext),
+                    };
+                })
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .ToList();
+
+            var items = files
+                .Skip(Math.Max(0, offset ?? 0))
+                .Take(Math.Clamp(limit ?? 60, 1, 500))
+                .Select(f => new
+                {
+                    path = Path.GetRelativePath(root, f.FullName).Replace('\\', '/'),
+                    name = f.Name,
+                    size = f.Length,
+                    modified = f.LastWriteTimeUtc,
+                    isVideo = VideoExtensions.Contains(f.Extension.ToLowerInvariant()),
+                });
+
+            return Results.Ok(new { total = files.Count, items });
+        });
+
+        api.MapGet("/gallery/file", (string path) =>
+        {
+            var full = ResolveUnder(settings.ImagesDirectory.FullPath, path);
+            if (full is null || !File.Exists(full))
+                return Results.NotFound();
+            return Results.File(full, GetContentType(full), enableRangeProcessing: true);
+        });
+
+        api.MapDelete("/gallery/file", (string path) =>
+        {
+            var full = ResolveUnder(settings.ImagesDirectory.FullPath, path);
+            if (full is null || !File.Exists(full))
+                return Results.NotFound();
+            File.Delete(full);
+            return Results.NoContent();
+        });
+    }
+
+    // ---------------- Helpers ----------------
+
+    private static string GetContentType(string path) =>
+        ContentTypes.TryGetContentType(path, out var type) ? type : "application/octet-stream";
+
+    private static bool IsUnder(string path, string root)
+    {
+        var fullRoot =
+            Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? ResolveUnder(string root, string relative)
+    {
+        var full = Path.GetFullPath(Path.Combine(root, relative));
+        return IsUnder(full, root) ? full : null;
+    }
+}

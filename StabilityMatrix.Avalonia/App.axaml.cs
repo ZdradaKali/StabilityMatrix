@@ -391,6 +391,17 @@ public sealed class App : Application
             activatableLifetime.Activated += OnActivated;
         }
 
+        // Start the remote companion API (mobile app) if enabled
+        var remoteApi = Services.GetRequiredService<RemoteApi.RemoteApiServer>();
+        if (Services.GetRequiredService<ISettingsManager>().Settings.IsRemoteApiEnabled)
+        {
+            Task.Run(remoteApi.StartAsync)
+                .ContinueWith(
+                    t => Logger.Error(t.Exception, "Failed to start remote API"),
+                    TaskContinuationOptions.OnlyOnFaulted
+                );
+        }
+
         // Update font when culture/language changes
         EventManager.Instance.CultureChanged += (_, _) => SetFontFamily(GetPlatformDefaultFontFamily());
     }
