@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SmApi } from '../api'
+import ModelPicker, { type PickerModel } from '../ModelPicker'
 
 // Remote control of the Inference tabs of Stability Matrix itself: the phone edits the same
 // tab state as the desktop app and Stability Matrix runs the generation with all its features.
@@ -18,7 +19,7 @@ interface Tab {
 }
 
 interface Models {
-  all: { path: string; name: string; isDiffusionModel: boolean; baseModel: string | null }[]
+  all: PickerModel[]
   vaes: string[]
   loras: string[]
   upscalers: string[]
@@ -237,30 +238,16 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
 
       {model && (
         <div className="card stack">
-          <label>
-            Modèle
-            <select value={model.SelectedModelName ?? ''} disabled={busy} onChange={(e) => selectModel(e.target.value)}>
-              <option value="">—</option>
-              <optgroup label="Modèles de diffusion">
-                {models?.all
-                  .filter((m) => m.isDiffusionModel)
-                  .map((m) => (
-                    <option key={m.path} value={m.path}>
-                      {m.name}
-                    </option>
-                  ))}
-              </optgroup>
-              <optgroup label="Checkpoints">
-                {models?.all
-                  .filter((m) => !m.isDiffusionModel)
-                  .map((m) => (
-                    <option key={m.path} value={m.path}>
-                      {m.name}
-                    </option>
-                  ))}
-              </optgroup>
-            </select>
-          </label>
+          <div className="stack-tight">
+            <span className="field-label">Modèle</span>
+            <ModelPicker
+              api={api}
+              models={models?.all ?? []}
+              value={model.SelectedModelName}
+              disabled={busy}
+              onChange={selectModel}
+            />
+          </div>
           {model.IsClipModelSelectionEnabled && model.TextEncoderNames?.length > 0 && (
             <div className="muted small">Encodeurs : {model.TextEncoderNames.filter(Boolean).join(', ')}</div>
           )}

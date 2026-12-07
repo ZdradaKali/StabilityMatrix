@@ -82,7 +82,13 @@ public static class InferenceEndpoints
                                 .Select(m => new
                                 {
                                     path = m.RelativePath,
-                                    name = m.ShortDisplayName,
+                                    name = m.Local?.ConnectedModelInfo?.ModelName ?? m.ShortDisplayName,
+                                    version = m.Local?.ConnectedModelInfo?.VersionName,
+                                    fileName = m.FileName,
+                                    // Model index path, for /api/models/preview
+                                    previewPath = m.Local?.PreviewImageRelativePath is not null
+                                        ? m.Local.RelativePath
+                                        : null,
                                     isDiffusionModel = m.Local?.SharedFolderType
                                         == Core.Models.SharedFolderType.DiffusionModels,
                                     baseModel = m.Local?.ConnectedModelInfo?.BaseModel,
