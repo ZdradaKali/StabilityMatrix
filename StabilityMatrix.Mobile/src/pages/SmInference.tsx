@@ -271,7 +271,21 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
       {/* Result */}
       {tab?.isGenerating && (
         <div className="card output-live">
-          <div className="output-status">{tab.progress?.text || 'Génération…'}</div>
+          <div className="output-progress">
+            <div className="row gap-s small">
+              <span className="grow ellipsis">{tab.progress?.text || 'Génération…'}</span>
+              {tab.progress && tab.progress.maximum > 0 && !tab.progress.isIndeterminate && (
+                <span className="muted">
+                  {tab.progress.value} / {tab.progress.maximum} · {Math.round((100 * tab.progress.value) / tab.progress.maximum)} %
+                </span>
+              )}
+            </div>
+            {tab.progress && tab.progress.maximum > 0 && !tab.progress.isIndeterminate ? (
+              <progress max={tab.progress.maximum} value={tab.progress.value} />
+            ) : (
+              <progress />
+            )}
+          </div>
           {tab.previewId != null ? (
             <img src={api.url(`/api/inference/tabs/${tab.index}/preview`, { v: tab.previewId })} alt="" />
           ) : (
@@ -451,18 +465,10 @@ export default function SmInference({ api, active }: { api: SmApi; active: boole
 
       <div className="generate-bar">
         {tab?.isGenerating ? (
-          <div className="generating">
-            <div className="row gap">
-              <span className="grow small ellipsis">
-                {tab.progress?.text ?? 'Génération…'}
-                {tab.progress && tab.progress.maximum > 0 && ` · ${Math.round((100 * tab.progress.value) / tab.progress.maximum)} %`}
-              </span>
-              <button className="danger small" onClick={() => api.post(`/api/inference/tabs/${tab.index}/cancel`)}>
-                Stop
-              </button>
-            </div>
-            <progress max={tab.progress?.maximum || 1} value={tab.progress?.value ?? 0} />
-          </div>
+          <button className="danger big launch" onClick={() => api.post(`/api/inference/tabs/${tab.index}/cancel`)}>
+            <Icon name="stop" size={18} />
+            Stop
+          </button>
         ) : (
           <button
             className="primary big launch"
