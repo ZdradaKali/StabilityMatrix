@@ -4,6 +4,7 @@ import {
   buildWorkflow,
   choices,
   DEFAULT_PARAMS,
+  diffusionPreset,
   randomizeSeeds,
   randomSeed,
   SIZE_PRESETS,
@@ -123,7 +124,9 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
         const wf = JSON.parse(customWorkflow)
         prompt = p.randomSeed ? randomizeSeeds(wf, seed) : wf
       } else {
-        if (!p.checkpoint) throw new Error('Choisis un checkpoint')
+        if (p.family === 'checkpoint' && !p.checkpoint) throw new Error('Choisis un checkpoint')
+        if (p.family === 'diffusion' && (!p.unet || !p.textEncoder || !p.diffusionVae))
+          throw new Error('Choisis le modèle, l\'encodeur de texte et le VAE')
         prompt = buildWorkflow(p, seed)
       }
       const r = await api.comfyPost<{ prompt_id: string; node_errors?: Record<string, any> }>('/prompt', {
@@ -174,6 +177,14 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
   const samplers = choices(info, 'KSampler', 'sampler_name')
   const schedulers = choices(info, 'KSampler', 'scheduler')
   const upscalers = choices(info, 'UpscaleModelLoader', 'model_name')
+  const unets = choices(info, 'UNETLoader', 'unet_name')
+  const textEncoders = choices(info, 'CLIPLoader', 'clip_name')
+  const clipTypes = choices(info, 'CLIPLoader', 'type')
+
+  function selectUnet(unet: string) {
+    const preset = diffusionPreset(unet, textEncoders, vaes)
+    setP((o) => ({ ...o, unet, ...(preset ?? {}) }))
+  }
 
   return (
     <div className="stack">
@@ -239,15 +250,64 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
       ) : (
         <>
           <div className="card stack">
-            <label>
-              Checkpoint
-              <select value={p.checkpoint} onChange={(e) => set('checkpoint', e.target.value)}>
-                <option value="">—</option>
-                {checkpoints.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
+            <div className="chips">
+              <button
+                className={`chip ${p.family === 'checkpoint' ? 'active' : ''}`}
+                onClick={() => set('family', 'checkpoint')}
+              >
+                Checkpoint
+              </button>
+              <button
+                className={`chip ${p.family === 'diffusion' ? 'active' : ''}`}
+                onClick={() => set('family', 'diffusion')}
+              >
+                Diffusion (Anima…)
+              </button>
+            </div>
+            {p.family === 'checkpoint' ? (
+              <label>
+                Checkpoint
+                <select value={p.checkpoint} onChange={(e) => set('checkpoint', e.target.value)}>
+                  <option value="">—</option>
+                  {checkpoints.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <>
+                <label>
+                  Modèle
+                  <select value={p.unet} onChange={(e) => selectUnet(e.target.value)}>
+                    <option value="">—</option>
+                    {unets.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Encodeur de texte
+                  <select value={p.textEncoder} onChange={(e) => set('textEncoder', e.target.value)}>
+                    <option value="">—</option>
+                    {textEncoders.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  VAE
+                  <select value={p.diffusionVae} onChange={(e) => set('diffusionVae', e.target.value)}>
+                    <option value="">—</option>
+                    {vaes.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                {/anima/i.test(p.unet) && (
+                  <div className="muted small">Réglages Anima appliqués : er_sde, sgm_uniform, 30 steps, CFG 4.</div>
+                )}
+              </>
+            )}
             <textarea
               rows={4}
               placeholder="Prompt positif"
@@ -491,6 +551,8 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
           <details className="card">
             <summary>Avancé</summary>
             <div className="stack">
+              {p.family === 'checkpoint' ? (
+                <>
               <label>
                 VAE
                 <select value={p.vae} onChange={(e) => set('vae', e.target.value)}>
@@ -501,6 +563,17 @@ export default function Inference({ api, active }: { api: SmApi; active: boolean
                 </select>
               </label>
               <Slider label="Clip skip" min={1} max={4} step={1} value={p.clipSkip} onChange={(v) => set('clipSkip', v)} />
+                </>
+              ) : (
+                <label>
+                  Type d'encodeur (CLIPLoader)
+                  <select value={p.clipType} onChange={(e) => set('clipType', e.target.value)}>
+                    {(clipTypes.length ? clipTypes : [p.clipType]).map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button className="ghost" onClick={() => api.comfyGet<Record<string, any>>('/object_info').then(setInfo)}>
                 Recharger la liste des modèles
               </button>

@@ -8,8 +8,16 @@ export interface LoraEntry {
   enabled: boolean
 }
 
+export type ModelFamily = 'checkpoint' | 'diffusion'
+
 export interface InferenceParams {
+  family: ModelFamily
   checkpoint: string
+  // Diffusion model mode (Anima, Flux, Qwen-Image...): separate model / text encoder / VAE
+  unet: string
+  textEncoder: string
+  clipType: string
+  diffusionVae: string
   vae: string // '' = checkpoint VAE
   clipSkip: number // 1 = none
   loras: LoraEntry[]
@@ -38,7 +46,12 @@ export interface InferenceParams {
 }
 
 export const DEFAULT_PARAMS: InferenceParams = {
+  family: 'checkpoint',
   checkpoint: '',
+  unet: '',
+  textEncoder: '',
+  clipType: 'stable_diffusion',
+  diffusionVae: '',
   vae: '',
   clipSkip: 1,
   loras: [],
@@ -75,12 +88,19 @@ export function buildWorkflow(p: InferenceParams, seed: number): Record<string, 
     return id
   }
 
-  const ckpt = add('CheckpointLoaderSimple', { ckpt_name: p.checkpoint })
-  let model: Link = [ckpt, 0]
-  let clip: Link = [ckpt, 1]
-  let vae: Link = [ckpt, 2]
-
-  if (p.vae) vae = [add('VAELoader', { vae_name: p.vae }), 0]
+  let model: Link
+  let clip: Link
+  let vae: Link
+  if (p.family === 'diffusion') {
+    model = [add('UNETLoader', { unet_name: p.unet, weight_dtype: 'default' }), 0]
+    clip = [add('CLIPLoader', { clip_name: p.textEncoder, type: p.clipType, device: 'default' }), 0]
+    vae = [add('VAELoader', { vae_name: p.diffusionVae }), 0]
+  } else {
+    const ckpt = add('CheckpointLoaderSimple', { ckpt_name: p.checkpoint })
+    model = [ckpt, 0]
+    clip = [ckpt, 1]
+    vae = p.vae ? [add('VAELoader', { vae_name: p.vae }), 0] : [ckpt, 2]
+  }
 
   for (const l of p.loras.filter((l) => l.enabled && l.name)) {
     const id = add('LoraLoader', {
@@ -94,7 +114,7 @@ export function buildWorkflow(p: InferenceParams, seed: number): Record<string, 
     clip = [id, 1]
   }
 
-  if (p.clipSkip > 1) clip = [add('CLIPSetLastLayer', { stop_at_clip_layer: -p.clipSkip, clip }), 0]
+  if (p.family === 'checkpoint' && p.clipSkip > 1) clip = [add('CLIPSetLastLayer', { stop_at_clip_layer: -p.clipSkip, clip }), 0]
 
   const pos = add('CLIPTextEncode', { text: p.positive, clip })
   const neg = add('CLIPTextEncode', { text: p.negative, clip })
@@ -187,3 +207,27 @@ export const SIZE_PRESETS: [string, number, number][] = [
   ['SD1.5 2:3', 512, 768],
   ['SD1.5 carré', 512, 512],
 ]
+
+/**
+ * Recommended settings for known diffusion model families, picked from the model file name.
+ * Anima: official ComfyUI workflow (Qwen3 0.6B text encoder, Qwen-Image VAE, er_sde / sgm_uniform, CFG 4).
+ */
+export function diffusionPreset(
+  unet: string,
+  textEncoders: string[],
+  vaes: string[],
+): Partial<InferenceParams> | null {
+  const find = (list: string[], re: RegExp) => list.find((x) => re.test(x.toLowerCase()))
+  if (/anima/i.test(unet)) {
+    return {
+      textEncoder: find(textEncoders, /qwen_?3.*0\.?6b|qwen3.*06b/) ?? find(textEncoders, /qwen/) ?? '',
+      diffusionVae: find(vaes, /qwen.?image/) ?? '',
+      clipType: 'stable_diffusion',
+      sampler: 'er_sde',
+      scheduler: 'sgm_uniform',
+      steps: 30,
+      cfg: 4,
+    }
+  }
+  return null
+}
