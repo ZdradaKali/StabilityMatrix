@@ -71,8 +71,23 @@ public static class ComfyProxy
         });
     }
 
-    private static Uri? FindComfyUrl(RunningPackageService running, string? packageId)
+    /// <summary>
+    /// Optional override of the ComfyUI address (ComfyUI not managed by Stability Matrix, or tests).
+    /// </summary>
+    private static readonly string? ComfyUrlOverride = Environment.GetEnvironmentVariable(
+        "STABILITYMATRIX_REMOTE_COMFY_URL"
+    );
+
+    public static Uri? FindComfyUrl(RunningPackageService running, string? packageId)
     {
+        if (
+            string.IsNullOrEmpty(packageId)
+            && Uri.TryCreate(ComfyUrlOverride, UriKind.Absolute, out var overrideUri)
+        )
+        {
+            return overrideUri;
+        }
+
         var vms = running.RunningPackages.Values.ToList();
         var vm = Guid.TryParse(packageId, out var id)
             ? vms.FirstOrDefault(v => v.RunningPackage.InstalledPackage.Id == id)

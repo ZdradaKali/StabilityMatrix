@@ -133,6 +133,7 @@ public sealed class RemoteApiServer(
 
             RemoteApiEndpoints.Map(web, appServices);
             ComfyProxy.Map(web, appServices);
+            EmbeddedWebApp.Map(web);
 
             await web.StartAsync();
             app = web;

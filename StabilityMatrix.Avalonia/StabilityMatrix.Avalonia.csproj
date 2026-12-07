@@ -83,6 +83,13 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!-- Mobile companion web app (built from StabilityMatrix.Mobile), served by the remote API -->
+  <ItemGroup>
+    <EmbeddedResource Include="RemoteApi\wwwroot\**\*">
+      <LogicalName>RemoteApi/wwwroot/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="StabilityMatrix.Tests" />
     <InternalsVisibleTo Include="StabilityMatrix.UITests" />

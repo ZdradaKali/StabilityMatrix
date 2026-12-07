@@ -47,6 +47,12 @@ public static class RemoteApiEndpoints
             )
         );
 
+        api.MapGet("/comfy/status", () =>
+        {
+            var url = ComfyProxy.FindComfyUrl(running, null);
+            return Results.Ok(new { available = url is not null });
+        });
+
         MapPackages(api, settings, running);
         MapModels(api, settings, modelIndex, services);
         MapGallery(api, settings);

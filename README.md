@@ -1,5 +1,11 @@
 # Stability Matrix
 
+> [!NOTE]
+> **This fork adds a mobile companion app.** Control Stability Matrix from your phone: start and stop packages, manage models, generate with ComfyUI and browse your gallery, on your LAN or through Tailscale. See [docs/mobile](docs/mobile/README.md).
+>
+> <img src="docs/mobile/packages.png" width="160" /> <img src="docs/mobile/inference.png" width="160" /> <img src="docs/mobile/gallery.png" width="160" /> <img src="docs/mobile/models.png" width="160" />
+
+
 [![Build](https://github.com/LykosAI/StabilityMatrix/actions/workflows/build.yml/badge.svg)](https://github.com/LykosAI/StabilityMatrix/actions/workflows/build.yml)
 [![Discord Server](https://img.shields.io/discord/1115555685476868168?logo=discord&logoColor=white&label=Discord%20Server)](https://discord.com/invite/TUrgfECxHz)
 
