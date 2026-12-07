@@ -535,3 +535,15 @@ a:has(> svg) { display: inline-flex; align-items: center; gap: 6px; }
 .output-progress progress::-webkit-progress-bar { background: #ffffff1a; }
 .output-progress progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; transition: width .3s; }
 .output-progress progress::-moz-progress-bar { background: var(--accent); }
+
+/* Other model sources */
+.source-tabs { overflow-x: auto; scrollbar-width: none; }
+.source-tabs button { white-space: nowrap; flex: 1 0 auto; font-size: .85rem; }
+.tag.danger, .pill.danger { background: #c42b1cd0; border-color: transparent; color: #fff; }
+.list-card { padding: 4px; display: flex; flex-direction: column; }
+.list-row { display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 10px; background: none; border: 0; box-shadow: none; text-align: left; width: 100%; }
+button.list-row:active { background: var(--control); }
+.list-row + .list-row { border-top: 1px solid var(--border); }
+.file-row { padding: 8px 0; border-top: 1px solid var(--border); }
+select.compact { max-width: 130px; padding: 6px 8px; font-size: .8rem; }
+.row.wrap > select { width: auto; flex: 1 1 140px; min-width: 0; }

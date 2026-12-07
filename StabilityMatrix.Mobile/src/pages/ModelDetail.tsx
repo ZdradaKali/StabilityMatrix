@@ -16,7 +16,7 @@ export function civitOptions(api: SmApi) {
 }
 
 /** Strips scripts, handlers and embeds from CivitAI's description HTML. */
-function sanitize(html: string) {
+export function sanitize(html: string) {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   doc.querySelectorAll('script,style,iframe,object,embed,form,link,meta').forEach((e) => e.remove())
   doc.querySelectorAll('*').forEach((el) => {
@@ -40,7 +40,7 @@ export function compact(n?: number | null) {
 }
 
 /** Flattens the folder tree under a category ("Lora") into sub folder paths ("", "style", "style/anime"). */
-function subFolders(folders: ModelFolder[], category: string) {
+export function subFolders(folders: ModelFolder[], category: string) {
   const out: string[] = ['']
   const cat = folders.find((f) => f.path.toLowerCase() === category.toLowerCase())
   const walk = (f: ModelFolder) =>

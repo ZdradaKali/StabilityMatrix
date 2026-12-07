@@ -3,6 +3,7 @@ import type { CivitCard, CivitOptions, SmApi } from '../api'
 import Icon from '../Icon'
 import ModelDetail, { civitOptions, compact } from './ModelDetail'
 import { Downloads } from './Models'
+import { ArchiveBrowser, HfBrowser, OmdbBrowser } from './Sources'
 
 // Model browser (CivitAI tab of SM's model browser), queried through the PC so installed
 // versions and updates are known, and downloads land on the PC.
@@ -26,7 +27,33 @@ const SAVED = 'sm-browser-filters'
 type Filters = { query: string; sort: string; period: string; type: string; baseModels: string[] }
 const DEFAULTS: Filters = { query: '', sort: 'HighestRated', period: 'AllTime', type: 'Checkpoint', baseModels: [] }
 
+const SOURCES = ['CivitAI', 'CivArchive', 'Hugging Face', 'OpenModelDB'] as const
+type Source = (typeof SOURCES)[number]
+
 export default function ModelBrowser({ api }: { api: SmApi }) {
+  const [source, setSource] = useState<Source>(() => (localStorage.getItem('sm-browser-source') as Source) ?? 'CivitAI')
+  const pick = (s: Source) => {
+    setSource(s)
+    localStorage.setItem('sm-browser-source', s)
+  }
+  return (
+    <div className="stack">
+      <div className="segmented source-tabs">
+        {SOURCES.map((s) => (
+          <button key={s} className={source === s ? 'active' : ''} onClick={() => pick(s)}>
+            {s}
+          </button>
+        ))}
+      </div>
+      {source === 'CivitAI' && <CivitaiBrowser api={api} />}
+      {source === 'CivArchive' && <ArchiveBrowser api={api} />}
+      {source === 'Hugging Face' && <HfBrowser api={api} />}
+      {source === 'OpenModelDB' && <OmdbBrowser api={api} />}
+    </div>
+  )
+}
+
+function CivitaiBrowser({ api }: { api: SmApi }) {
   const [options, setOptions] = useState<CivitOptions | null>(null)
   const [filters, setFilters] = useState<Filters>(() => {
     try {
