@@ -20,9 +20,12 @@ Control your Stability Matrix PC from your phone: start and stop packages, manag
 ## Setup
 
 1. In Stability Matrix, open **Settings → Integrations → Remote Access (Mobile Companion)** and turn it on. The default port is `7861`.
-2. Copy the **access token**. The card also lists the addresses of the PC.
-3. On the phone, open `http://<PC address>:7861` and paste the token. You can also open `http://<PC address>:7861/#token=<token>` to connect in one tap.
-4. Use the browser's "Add to home screen" option to get an app icon.
+2. Scan the **QR code** with the phone camera. It contains the PC address and the token, so the app connects right away. If the PC has several addresses (LAN, Tailscale…), pick one in the list above the QR code.
+3. Use the browser's "Add to home screen" option to get an app icon.
+
+<p align="center"><img src="desktop-settings.png" width="700" alt="Remote Access settings with the QR code" /></p>
+
+Without the QR code: open `http://<PC address>:7861` on the phone and paste the token (Copy button), or open `http://<PC address>:7861/#token=<token>`.
 
 For access outside the house, install Tailscale on the PC and the phone and use the PC's `100.x.y.z` Tailscale address. Don't expose the port directly to the internet.
 

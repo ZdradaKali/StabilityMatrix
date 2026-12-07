@@ -96,6 +96,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="QRCoder" />
     <PackageReference Include="AsyncImageLoader.Avalonia" />
     <PackageReference Include="AutoComplete.Net" />
     <PackageReference Include="Avalonia.AvaloniaEdit" />

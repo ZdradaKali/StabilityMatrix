@@ -141,7 +141,31 @@
                             </StackPanel>
                         </ui:SettingsExpanderItem.Footer>
                     </ui:SettingsExpanderItem>
-                    <ui:SettingsExpanderItem Content="Addresses" Description="{Binding RemoteApiAddresses}" />
+                    <ui:SettingsExpanderItem
+                        Content="Connect your phone"
+                        Description="Scan with the phone camera, then add the page to the home screen"
+                        IsVisible="{Binding IsRemoteApiQrCodeVisible}">
+                        <ui:SettingsExpanderItem.Footer>
+                            <StackPanel HorizontalAlignment="Right" Spacing="8">
+                                <ComboBox
+                                    MinWidth="220"
+                                    HorizontalAlignment="Right"
+                                    ItemsSource="{Binding RemoteApiAddressList}"
+                                    SelectedItem="{Binding SelectedRemoteApiAddress}" />
+                                <Border
+                                    Padding="8"
+                                    HorizontalAlignment="Right"
+                                    Background="White"
+                                    CornerRadius="8">
+                                    <Image
+                                        Width="200"
+                                        Height="200"
+                                        RenderOptions.BitmapInterpolationMode="None"
+                                        Source="{Binding RemoteApiQrCode}" />
+                                </Border>
+                            </StackPanel>
+                        </ui:SettingsExpanderItem.Footer>
+                    </ui:SettingsExpanderItem>
                 </ui:SettingsExpander>
             </sg:SpacedGrid>
 

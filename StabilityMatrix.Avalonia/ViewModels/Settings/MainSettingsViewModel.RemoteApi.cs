@@ -1,7 +1,9 @@
 using Avalonia.Controls.Notifications;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
+using QRCoder;
 using StabilityMatrix.Avalonia.RemoteApi;
 
 namespace StabilityMatrix.Avalonia.ViewModels.Settings;
@@ -25,6 +27,24 @@ public partial class MainSettingsViewModel
     [ObservableProperty]
     private string remoteApiAddresses = string.Empty;
 
+    /// <summary>
+    /// Addresses of this PC the phone can use (LAN, Tailscale...).
+    /// </summary>
+    [ObservableProperty]
+    private IReadOnlyList<string> remoteApiAddressList = [];
+
+    [ObservableProperty]
+    private string? selectedRemoteApiAddress;
+
+    /// <summary>
+    /// QR code of the selected address with the token, scanned by the phone to connect.
+    /// </summary>
+    [ObservableProperty]
+    private Bitmap? remoteApiQrCode;
+
+    [ObservableProperty]
+    private bool isRemoteApiQrCodeVisible;
+
     private static RemoteApiServer RemoteApi => App.Services.GetRequiredService<RemoteApiServer>();
 
     private void LoadRemoteApiSettings()
@@ -35,12 +55,47 @@ public partial class MainSettingsViewModel
             IsRemoteApiEnabled = settingsManager.Settings.IsRemoteApiEnabled;
             RemoteApiPort = settingsManager.Settings.RemoteApiPort;
             RemoteApiToken = RemoteApi.Token;
-            RemoteApiAddresses = string.Join("\n", RemoteApi.GetReachableUrls());
         }
         finally
         {
             isLoadingRemoteApiSettings = false;
         }
+
+        UpdateRemoteApiAddresses();
+    }
+
+    private void UpdateRemoteApiAddresses()
+    {
+        var urls = RemoteApi.GetReachableUrls();
+        RemoteApiAddresses = string.Join("\n", urls);
+        RemoteApiAddressList = urls;
+
+        // Prefer the current choice, then Tailscale (works at home and outside), then the first one
+        SelectedRemoteApiAddress = urls.FirstOrDefault(u => u == SelectedRemoteApiAddress)
+            ?? urls.FirstOrDefault(u => u.StartsWith("http://100."))
+            ?? urls.FirstOrDefault();
+        UpdateRemoteApiQrCode();
+    }
+
+    partial void OnSelectedRemoteApiAddressChanged(string? value) => UpdateRemoteApiQrCode();
+
+    partial void OnIsRemoteApiEnabledChanging(bool value) => IsRemoteApiQrCodeVisible = value;
+
+    private void UpdateRemoteApiQrCode()
+    {
+        IsRemoteApiQrCodeVisible = IsRemoteApiEnabled;
+        if (string.IsNullOrEmpty(SelectedRemoteApiAddress) || string.IsNullOrEmpty(RemoteApiToken))
+        {
+            RemoteApiQrCode = null;
+            return;
+        }
+
+        var url = $"{SelectedRemoteApiAddress}/#token={Uri.EscapeDataString(RemoteApiToken)}";
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode(url, QRCodeGenerator.ECCLevel.M);
+        var png = new PngByteQRCode(data).GetGraphic(8);
+        using var stream = new MemoryStream(png);
+        RemoteApiQrCode = new Bitmap(stream);
     }
 
     partial void OnIsRemoteApiEnabledChanged(bool value)
@@ -56,7 +111,7 @@ public partial class MainSettingsViewModel
         if (isLoadingRemoteApiSettings || value is < 1 or > 65535)
             return;
         settingsManager.Transaction(s => s.RemoteApiPort = value);
-        RemoteApiAddresses = string.Join("\n", RemoteApi.GetReachableUrls());
+        UpdateRemoteApiAddresses();
         ApplyRemoteApiSettings();
     }
 
@@ -81,6 +136,7 @@ public partial class MainSettingsViewModel
         var token = RemoteApiServer.GenerateToken();
         settingsManager.Transaction(s => s.RemoteApiToken = token);
         RemoteApiToken = token;
+        UpdateRemoteApiQrCode();
         await RemoteApi.RestartAsync();
     }
 
